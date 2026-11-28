@@ -118,6 +118,28 @@ suppressed even though the plugin sends them. Set the group to `balloon` or
 only if your server passes prompts through raw; Ollama's current OpenAI and
 native endpoints already handle `suffix` themselves.
 
+## Permissions
+
+- `events` (required): listen for the IDE's `settings-changed` event so the
+  status bar and cached configuration refresh. No file contents leave the
+  plugin for this.
+- `storage` (required): remember the on/off switch between restarts.
+- `net:localhost` (optional): send the code around the caret to a local Ollama
+  server at `http://localhost:11434`.
+- `net:api.openai.com` (optional): send the same context to OpenAI when the
+  user selects that backend.
+- `net:setting:endpoint` / `net.http:setting:endpoint` (optional): reach a
+  custom OpenAI-compatible server. The user enters the endpoint in Settings and
+  the IDE asks them to approve that host; plain HTTP is a separate approval.
+- `secrets` (optional): keep the OpenAI or custom endpoint API key in the
+  system keychain. The OpenAI key is only sent to `api.openai.com`; the custom
+  key only to the configured endpoint.
+- `clipboard` (optional): copy a model name chosen in the model picker so the
+  user can paste it into the Model setting.
+
+There are no `process:`, `fs.*` or `project.write` capabilities. The plugin
+never writes files outside its own storage.
+
 ## Commands
 
 - `AI Code Completion: Enable / Disable` — also the status bar click.
