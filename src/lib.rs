@@ -48,6 +48,9 @@ pub struct AiCompletion {
     retry_after: Option<Instant>,
     /// Log the first provider call of this instance once.
     logged_call: bool,
+    /// Log the first skipped/empty/successful result once.
+    logged_result: bool,
+    logged_skip: bool,
 }
 
 fn fetch(cfg: &Config, request: &backend::Request) -> Result<HttpResponse, Error> {
@@ -417,7 +420,19 @@ impl Providers for AiCompletion {
         if self.retry_after.is_some_and(|at| Instant::now() < at) {
             return None;
         }
-        let prompt = prompt::build(doc, at, &cfg)?;
+        let Some(prompt) = prompt::build(doc, at, &cfg) else {
+            if !self.logged_skip {
+                self.logged_skip = true;
+                host::log(
+                    LogLevel::Info,
+                    &format!(
+                        "AI Completion: no request for {}:{}.{} (trigger, language or skip rule)",
+                        doc.path, at.line, at.character
+                    ),
+                );
+            }
+            return None;
+        };
         let key = context_key(&cfg, &prompt);
         if let Some((cached_key, cached)) = &self.cached
             && *cached_key == key
@@ -448,10 +463,27 @@ impl Providers for AiCompletion {
                         ) else {
                             self.cached = Some((key, None));
                             self.success(&cfg);
+                            if !self.logged_result {
+                                self.logged_result = true;
+                                host::log(
+                                    LogLevel::Info,
+                                    "AI Completion: the model returned no suggestion",
+                                );
+                            }
                             return None;
                         };
                         self.cached = Some((key, Some(text.clone())));
                         self.success(&cfg);
+                        if !self.logged_result {
+                            self.logged_result = true;
+                            host::log(
+                                LogLevel::Info,
+                                &format!(
+                                    "AI Completion: suggestion ({} chars)",
+                                    text.chars().count()
+                                ),
+                            );
+                        }
                         Some(InlineSuggestion {
                             insert_text: text,
                             replace: None,
@@ -460,6 +492,13 @@ impl Providers for AiCompletion {
                     Ok(None) => {
                         self.cached = Some((key, None));
                         self.success(&cfg);
+                        if !self.logged_result {
+                            self.logged_result = true;
+                            host::log(
+                                LogLevel::Info,
+                                "AI Completion: the model returned no suggestion",
+                            );
+                        }
                         None
                     }
                     Err(failure) => {
