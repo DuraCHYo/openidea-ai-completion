@@ -64,6 +64,8 @@ pub struct AiCompletion {
     /// Log the first skipped/empty/successful result once.
     logged_result: bool,
     logged_skip: bool,
+    /// The last Test Connection result, shown in the status tooltip.
+    last_test: Option<String>,
 }
 
 fn fetch(cfg: &Config, request: &backend::Request) -> Result<HttpResponse, Error> {
@@ -132,6 +134,7 @@ impl AiCompletion {
         self.last_error_kind = None;
         self.cached = None;
         self.retry_after = None;
+        self.last_test = None;
     }
 
     fn refresh_status(&mut self) {
@@ -156,10 +159,14 @@ impl AiCompletion {
             (
                 format!("AI: {}", short_model(&cfg.model)),
                 format!(
-                    "{} · {}\n{}\nClick to enable or disable.",
+                    "{} · {}\n{}\nClick to enable or disable.{}",
                     cfg.backend.label(),
                     cfg.model,
-                    cfg.endpoint
+                    cfg.endpoint,
+                    self.last_test
+                        .as_ref()
+                        .map(|test| format!("\nLast test: {test}"))
+                        .unwrap_or_default()
                 ),
             )
         };
@@ -327,6 +334,8 @@ impl AiCompletion {
         };
 
         output_reveal();
+        self.last_test = Some(message.clone());
+        self.refresh_status_with(cfg);
         self.notify_output(NotificationLevel::Info, &message);
         Ok(message)
     }
