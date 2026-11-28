@@ -50,6 +50,20 @@ The asset URL becomes:
 https://github.com/<github-login>/openidea-ai-completion/releases/download/v0.3.0/depishev.ai-completion-0.3.0.oiplugin
 ```
 
+> **“We don’t support that file type” on GitHub.** GitHub’s release-notes
+> editor only accepts the file types it can preview (images, documents,
+> archives). Drop the `.oiplugin` into the **Attach binaries** area at the
+> bottom of the release form, not into the description box. If the attach area
+> still refuses it, rename the file to `.zip` — the package is already a zip
+> with the manifest at its root, and `openidea-plugin check` accepts it:
+> ```sh
+> cp depishev.ai-completion-0.3.0.oiplugin depishev.ai-completion-0.3.0.zip
+> openidea-plugin check depishev.ai-completion-0.3.0.zip
+> ```
+> Upload the `.zip` and use its URL and SHA-256 in the registry entry. You can
+> also bypass the web form with `gh release upload v0.3.0 <file>` or the
+> GitHub releases API.
+
 ## 4. Add the registry entries
 
 Fork and clone `l0ng-ai/openidea-plugins`, then add:
