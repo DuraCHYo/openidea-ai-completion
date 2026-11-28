@@ -189,8 +189,6 @@ impl AiCompletion {
 
     fn report(&mut self, failure: Failure, cfg: &Config) {
         let message = failure.hint(cfg);
-        host::log(LogLevel::Warn, &format!("AI Completion: {message}"));
-
         let changed = self.last_error_kind != Some(failure.kind);
         self.last_error = Some(message.clone());
         self.last_error_kind = Some(failure.kind);
@@ -198,6 +196,7 @@ impl AiCompletion {
         self.retry_after = Some(Instant::now() + Duration::from_secs(5));
 
         if changed {
+            host::log(LogLevel::Warn, &format!("AI Completion: {message}"));
             let actions = [
                 NotificationAction::new("Test connection", "test"),
                 NotificationAction::new("Show status", "status"),
@@ -212,6 +211,8 @@ impl AiCompletion {
             {
                 host::notify(NotificationLevel::Warning, "AI Completion", &message);
             }
+        } else {
+            host::log(LogLevel::Debug, &format!("AI Completion: {message}"));
         }
         self.refresh_status_with(cfg);
     }
@@ -275,20 +276,29 @@ impl AiCompletion {
         }
     }
 
-    fn ollama_models(&self, cfg: &Config) -> Result<Vec<String>, Failure> {
-        let url = format!("{}/api/tags", cfg.endpoint.trim_end_matches('/'));
+    fn available_models(&self, cfg: &Config) -> Result<Vec<String>, Failure> {
+        let base = config::base_url(&cfg.endpoint);
+        let (url, key) = match cfg.backend {
+            config::Backend::Ollama => (format!("{base}/api/tags"), "models"),
+            _ => (format!("{base}/v1/models"), "data"),
+        };
         let mut request = HttpRequest::get(&url);
+        if let Some((name, value)) = backend::auth(cfg) {
+            request = request.header(name, &value);
+        }
         request.timeout_ms = Some(cfg.timeout_ms);
+
         match host::fetch(&request) {
             Ok(response) if response.status == 200 => {
                 let value: serde_json::Value = serde_json::from_str(&response.text())
-                    .map_err(|_| Failure::bad_response("Ollama did not return JSON"))?;
-                let mut names: Vec<String> = value["models"]
+                    .map_err(|_| Failure::bad_response("the server did not return JSON"))?;
+                let field = if key == "models" { "name" } else { "id" };
+                let mut names: Vec<String> = value[key]
                     .as_array()
                     .map(|models| {
                         models
                             .iter()
-                            .filter_map(|model| model["name"].as_str().map(str::to_owned))
+                            .filter_map(|model| model[field].as_str().map(str::to_owned))
                             .collect()
                     })
                     .unwrap_or_default();
@@ -303,12 +313,7 @@ impl AiCompletion {
     }
 
     fn select_model(&mut self, cfg: &Config) -> Result<Option<String>, Error> {
-        if cfg.backend != config::Backend::Ollama {
-            let message = "Model listing is only available for Ollama. Enter the model name in Settings › Plugins › AI Completion.";
-            host::notify(NotificationLevel::Info, "AI Completion", message);
-            return Ok(Some(message.to_owned()));
-        }
-        let models = match self.ollama_models(cfg) {
+        let models = match self.available_models(cfg) {
             Ok(models) => models,
             Err(failure) => {
                 let message = failure.hint(cfg);
@@ -318,8 +323,10 @@ impl AiCompletion {
         };
         if models.is_empty() {
             let message = format!(
-                "Ollama at {} has no models. Run `ollama pull {}` first.",
-                cfg.endpoint, cfg.model
+                "{} at {} reported no models. For Ollama run `ollama pull {}` first.",
+                cfg.backend.label(),
+                cfg.endpoint,
+                cfg.model
             );
             host::notify(NotificationLevel::Info, "AI Completion", &message);
             return Ok(Some(message));
@@ -329,7 +336,7 @@ impl AiCompletion {
             .iter()
             .map(|model| PickItem::new(model, model))
             .collect();
-        let Some(choice) = host::pick("AI Completion: choose an Ollama model", &items)? else {
+        let Some(choice) = host::pick("AI Completion: choose a model", &items)? else {
             return Ok(Some("Cancelled.".to_owned()));
         };
 
@@ -518,7 +525,7 @@ impl Plugin for AiCompletion {
                      3. Choose the backend: Ollama, OpenAI or Custom.\n\
                      4. Ollama: `ollama serve` and `ollama pull {}`.\n\
                      5. Set the endpoint and model, then apply the value to approve the host.\n\
-                     6. Use “AI Completion: Copy Model Name…” to list Ollama models.\n\
+                     6. Use “AI Completion: Copy Model Name…” to list models.\n\
                      7. Run “AI Completion: Test Connection”.\n\n\
                      Current: {} · {}\n{}",
                     cfg.model,
@@ -762,7 +769,7 @@ mod tests {
     }
 
     #[test]
-    fn lists_ollama_models_for_the_picker() {
+    fn lists_models_for_the_picker() {
         let host = host(&["events", "net:localhost"]);
         host.on_fetch(|request| {
             assert!(request.url.ends_with("/api/tags"));
@@ -775,7 +782,79 @@ mod tests {
         });
         let plugin = AiCompletion::default();
         let cfg = Config::load();
-        let models = plugin.ollama_models(&cfg).unwrap();
+        let models = plugin.available_models(&cfg).unwrap();
         assert_eq!(models, vec!["codellama:7b", "qwen2.5-coder:1.5b"]);
+    }
+
+    #[test]
+    fn lists_openai_models_with_the_openai_key() {
+        let host = host(&["events", "net:api.openai.com", "secrets"]);
+        host.set_secret("api-key", "sk-test");
+        host.set_setting("backend", "\"openai\"");
+        host.set_setting("endpoint", "\"https://api.openai.com\"");
+        host.set_setting("model", "\"gpt-3.5-turbo-instruct\"");
+        host.on_fetch(|request| {
+            assert!(request.url.ends_with("/v1/models"));
+            assert!(
+                request
+                    .headers
+                    .contains(&("Authorization".into(), "Bearer sk-test".into()))
+            );
+            Ok(HttpResponse {
+                status: 200,
+                headers: vec![],
+                body: br#"{"data":[{"id":"gpt-4o-mini"},{"id":"gpt-3.5-turbo-instruct"}]}"#
+                    .to_vec(),
+            })
+        });
+        let plugin = AiCompletion::default();
+        let cfg = Config::load();
+        let models = plugin.available_models(&cfg).unwrap();
+        assert_eq!(models, vec!["gpt-3.5-turbo-instruct", "gpt-4o-mini"]);
+    }
+
+    #[test]
+    fn the_model_picker_copies_the_choice() {
+        let host = host(&["events", "net:localhost", "clipboard"]);
+        host.on_fetch(|_| {
+            Ok(HttpResponse {
+                status: 200,
+                headers: vec![],
+                body: br#"{"models":[{"name":"codellama:7b"}]}"#.to_vec(),
+            })
+        });
+        host.answer_next_prompt(Some(&["codellama:7b"]));
+        let mut plugin = AiCompletion::default();
+        let message = plugin
+            .run_command("select-model", &host.invocation(), None)
+            .unwrap()
+            .unwrap();
+        assert!(message.contains("Copied"));
+        assert_eq!(host.clipboard().as_deref(), Some("codellama:7b"));
+    }
+
+    #[test]
+    fn reports_once_and_sets_the_status_bar() {
+        let host = host(&["events", "net:localhost"]);
+        host.on_fetch(|_| {
+            Ok(HttpResponse {
+                status: 404,
+                headers: vec![],
+                body: br#"{"error":"model 'qwen2.5-coder:1.5b' not found"}"#.to_vec(),
+            })
+        });
+        let mut plugin = AiCompletion::default();
+        plugin.inline_completion(&doc("let x = "), Position::new(0, 8));
+        let status = host.status_items();
+        assert_eq!(status[STATUS_ID].text, "AI: error");
+        assert_eq!(host.notifications_with_actions().len(), 1);
+
+        plugin.retry_after = None;
+        plugin.inline_completion(&doc("let y = "), Position::new(0, 8));
+        assert_eq!(
+            host.notifications_with_actions().len(),
+            1,
+            "the same failure kind is not announced twice"
+        );
     }
 }

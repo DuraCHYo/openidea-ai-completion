@@ -10,7 +10,7 @@
     "endpoint": {
       "type": "string",
       "title": "Endpoint",
-      "description": "Base URL, without /v1. Leave empty for the backend default: http://localhost:11434 for Ollama, https://api.openai.com for OpenAI. A custom host is approved when you apply this value.",
+      "description": "Base URL. A trailing /v1 (or a full /v1/completions URL) is removed automatically. Leave empty for the backend default: http://localhost:11434 for Ollama, https://api.openai.com for OpenAI. A custom host is approved when you apply this value.",
       "default": ""
     },
     "model": {

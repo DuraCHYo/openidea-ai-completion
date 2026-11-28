@@ -284,6 +284,18 @@ pub fn host_of(endpoint: &str) -> String {
         .to_owned()
 }
 
+/// The endpoint without a trailing `/v1`, `/v1/completions` or
+/// `/v1/chat/completions`, so a user can paste any of them.
+pub fn base_url(endpoint: &str) -> &str {
+    let base = endpoint.trim_end_matches('/');
+    for suffix in ["/v1/completions", "/v1/chat/completions", "/v1"] {
+        if let Some(rest) = base.strip_suffix(suffix) {
+            return rest.trim_end_matches('/');
+        }
+    }
+    base
+}
+
 /// Whether a file should never be sent to a model.
 pub fn should_skip(path: &str, globs: &[String]) -> bool {
     let path = path.replace('\\', "/");
@@ -352,6 +364,15 @@ mod tests {
             host_of("https://api.openai.com:443?x=1"),
             "api.openai.com:443"
         );
+        assert_eq!(
+            base_url("https://api.openai.com/v1/chat/completions"),
+            "https://api.openai.com"
+        );
+        assert_eq!(
+            base_url("http://localhost:11434/v1/"),
+            "http://localhost:11434"
+        );
+        assert_eq!(base_url("https://host/api/v1"), "https://host/api");
     }
 
     #[test]

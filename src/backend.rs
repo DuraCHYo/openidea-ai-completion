@@ -48,7 +48,7 @@ pub fn request_kind(cfg: &Config, prompt: &Prompt, kind: RequestKind) -> Result<
         ));
     }
 
-    let base = cfg.endpoint.trim_end_matches('/');
+    let base = crate::config::base_url(&cfg.endpoint);
     let (url, body) = match kind {
         RequestKind::Completions => (
             format!("{base}/v1/completions"),
@@ -90,12 +90,12 @@ pub fn request_kind(cfg: &Config, prompt: &Prompt, kind: RequestKind) -> Result<
     Ok(Request {
         url,
         body,
-        auth: auth_for(cfg),
+        auth: auth(cfg),
         kind,
     })
 }
 
-fn auth_for(cfg: &Config) -> Option<(&'static str, String)> {
+pub fn auth(cfg: &Config) -> Option<(&'static str, String)> {
     let has = |name: &str| host::secret_is_set(name);
     match cfg.backend {
         Backend::OpenAi if is_openai(&cfg.endpoint) && has("api-key") => {
@@ -176,6 +176,13 @@ mod tests {
         assert_eq!(body["prompt"], "fn add(a: i32, b: i32) -> i32 {\n    ");
         assert_eq!(body["suffix"], "\n}\n");
         assert!(req.auth.is_none());
+
+        let mut with_v1 = cfg();
+        with_v1.endpoint = "http://localhost:11434/v1/".into();
+        assert_eq!(
+            request(&with_v1, &test_prompt()).unwrap().url,
+            "http://localhost:11434/v1/completions"
+        );
     }
 
     #[test]

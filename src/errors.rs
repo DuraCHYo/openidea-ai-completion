@@ -13,6 +13,7 @@ pub enum FailureKind {
     Auth,
     RateLimit,
     Timeout,
+    Context,
     Http,
     BadResponse,
     Other,
@@ -40,19 +41,33 @@ impl Failure {
     }
 
     pub fn server(error: &Value) -> Self {
-        Self {
-            kind: FailureKind::Other,
-            message: server_message(error),
-        }
+        let message = server_message(error);
+        let lower = message.to_ascii_lowercase();
+        let kind = if lower.contains("model")
+            && (lower.contains("not found") || lower.contains("does not exist"))
+        {
+            FailureKind::ModelMissing
+        } else {
+            FailureKind::Other
+        };
+        Self { kind, message }
     }
 
     pub fn from_response(response: &HttpResponse, _cfg: &Config) -> Self {
         let body = response.text();
         let detail = server_message_from_body(&body);
+        let lower = detail.to_ascii_lowercase();
         let kind = match response.status {
+            400 if lower.contains("context")
+                || lower.contains("too many tokens")
+                || lower.contains("maximum context") =>
+            {
+                FailureKind::Context
+            }
             401 | 403 => FailureKind::Auth,
             404 => FailureKind::ModelMissing,
             408 | 504 => FailureKind::Timeout,
+            413 => FailureKind::Context,
             429 => FailureKind::RateLimit,
             500..=599 => FailureKind::Http,
             _ => FailureKind::Http,
@@ -119,6 +134,7 @@ impl Failure {
                 "No answer within {} ms. Increase the timeout or choose a smaller model.",
                 cfg.timeout_ms
             ),
+            FailureKind::Context => "The context is too long for this model. Reduce Prefix context (chars), Suffix context (chars) or Max tokens in Settings › Plugins › AI Completion.".into(),
             FailureKind::Http => format!("HTTP error from {host}: {}", self.message),
             FailureKind::BadResponse => {
                 format!("Unexpected response from {host}: {}", self.message)
@@ -212,6 +228,20 @@ mod tests {
         );
         assert_eq!(auth.kind, FailureKind::Auth);
         assert!(auth.hint(&cfg()).contains("API key"));
+
+        let context = Failure::from_response(
+            &HttpResponse {
+                status: 400,
+                headers: vec![],
+                body: br#"{"error":"maximum context length exceeded"}"#.to_vec(),
+            },
+            &cfg(),
+        );
+        assert_eq!(context.kind, FailureKind::Context);
+        assert!(context.hint(&cfg()).contains("Prefix context"));
+
+        let model = Failure::server(&serde_json::json!({"message": "model 'x' not found"}));
+        assert_eq!(model.kind, FailureKind::ModelMissing);
     }
 
     #[test]

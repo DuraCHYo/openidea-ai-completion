@@ -23,7 +23,8 @@ OpenAI-compatible `/v1/completions` endpoint. This is a fork of the official
 - **One-entry cache** keyed by prefix, suffix and model settings, so the same
   context is not sent twice.
 - **Ollama model picker**: “AI Completion: Copy Model Name…” lists
-  `ollama list` results and copies the chosen name for the settings page.
+  `ollama list` results or `/v1/models` from an OpenAI-compatible server and
+  copies the chosen name for the settings page.
 - **Separate API keys** for OpenAI (`api-key`) and custom hosts
   (`custom-api-key`); the OpenAI key is never sent to another host.
 - **Suffix-echo fix**: Ollama sometimes returns `a + b\n}` for a document that
@@ -89,7 +90,8 @@ The publisher id must be `depishev`, matching the plugin id
    - API: `auto` (recommended), `completions` or `chat`.
    - For Ollama: `ollama serve` and `ollama pull qwen2.5-coder:1.5b`.
 3. Run **AI Completion: Test Connection** from Find Action or the status bar
-   menu. **AI Completion: Copy Model Name…** lists the Ollama models.
+   menu. **AI Completion: Copy Model Name…** lists the models reported by
+   Ollama (`/api/tags`) or an OpenAI-compatible server (`/v1/models`).
 4. In the editor, type at the end of a line, pause, and accept with `Tab`.
 
 `auto` FIM keeps the server-side `suffix` field. Pick `qwen` or `codellama`

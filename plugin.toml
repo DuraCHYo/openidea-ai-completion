@@ -29,7 +29,7 @@ title = "Test connection"
 command = "test"
 
 [[contributes.settings.pages.actions]]
-title = "Select Ollama model…"
+title = "Select model…"
 command = "select-model"
 
 [[contributes.providers]]
