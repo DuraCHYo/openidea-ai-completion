@@ -80,6 +80,11 @@ openidea-plugin keygen depishev.key
 The publisher id must be `depishev`, matching the plugin id
 `depishev.ai-completion`.
 
+A signed package is built in the repository root as
+`depishev.ai-completion-0.2.0.oiplugin`. The signing key is `depishev.key`
+(ignored by git — keep it secret and back it up; losing it means future
+updates cannot be signed by the same publisher).
+
 ## Configure
 
 1. Open **Settings › Editor › General › Inline Completion** and enable it.

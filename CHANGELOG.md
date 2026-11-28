@@ -16,3 +16,5 @@
 - Suffix-echo removal, continuation-line indentation, code-fence stripping.
 - Secret/generated-file skip list, separate OpenAI and custom API keys.
 - Russian UI catalog for manifest and settings text.
+- Verified with `openidea-plugin check` (component API 1.18) and packed as a
+  signed `.oiplugin`.
