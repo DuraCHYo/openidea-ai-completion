@@ -9,15 +9,22 @@ mod errors;
 mod postprocess;
 mod prompt;
 
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
+use std::time::{Duration, Instant};
+
 use openidea_plugin::host;
 use openidea_plugin::providers::{Document, InlineSuggestion, Providers};
 use openidea_plugin::{
-    Context, Error, Event, EventKind, HttpRequest, Invocation, LogLevel, NotificationAction,
-    NotificationLevel, Plugin, Position, StatusItem, StatusMenuEntry, register_plugin,
+    Context, Error, Event, EventKind, HttpRequest, HttpResponse, Invocation, LogLevel,
+    NotificationAction, NotificationLevel, PickItem, Plugin, Position, StatusItem, StatusMenuEntry,
+    register_plugin,
 };
 
+use backend::RequestKind;
 use config::Config;
 use errors::{Failure, FailureKind};
+use prompt::Prompt;
 
 const STATUS_ID: &str = "depishev.ai-completion.status";
 
@@ -35,6 +42,61 @@ pub struct AiCompletion {
     state: State,
     last_error: Option<String>,
     last_error_kind: Option<FailureKind>,
+    /// One-entry cache: the same prefix/suffix must not hit the model again.
+    cached: Option<(u64, Option<String>)>,
+    /// After a failure, do not hammer a dead server on every keystroke.
+    retry_after: Option<Instant>,
+}
+
+fn fetch(cfg: &Config, request: &backend::Request) -> Result<HttpResponse, Error> {
+    let mut http = HttpRequest::post(&request.url, request.body.clone())
+        .header("Content-Type", "application/json");
+    if let Some((name, value)) = &request.auth {
+        http = http.header(name, value);
+    }
+    http.timeout_ms = Some(cfg.timeout_ms);
+    host::fetch(&http)
+}
+
+/// Sends the preferred request. For a custom OpenAI-compatible server in
+/// `auto` mode, a 404/405 on `/v1/completions` retries on
+/// `/v1/chat/completions`.
+fn send(
+    cfg: &Config,
+    prompt: &Prompt,
+) -> Result<(RequestKind, Result<HttpResponse, Error>), Failure> {
+    let request = backend::request(cfg, prompt)?;
+    let mut kind = request.kind;
+    let mut result = fetch(cfg, &request);
+
+    if cfg.api == config::Api::Auto
+        && cfg.backend == config::Backend::Custom
+        && kind == RequestKind::Completions
+        && matches!(&result, Ok(response) if response.status == 404 || response.status == 405)
+    {
+        let fallback = backend::request_kind(cfg, prompt, RequestKind::Chat)?;
+        kind = fallback.kind;
+        result = fetch(cfg, &fallback);
+    }
+    Ok((kind, result))
+}
+
+fn context_key(cfg: &Config, prompt: &Prompt) -> u64 {
+    let mut hash = DefaultHasher::new();
+    cfg.backend.label().hash(&mut hash);
+    cfg.endpoint.hash(&mut hash);
+    cfg.model.hash(&mut hash);
+    cfg.api.as_str().hash(&mut hash);
+    cfg.fim.as_str().hash(&mut hash);
+    cfg.max_tokens.hash(&mut hash);
+    cfg.max_lines.hash(&mut hash);
+    cfg.prefix_chars.hash(&mut hash);
+    cfg.suffix_chars.hash(&mut hash);
+    prompt.text.hash(&mut hash);
+    prompt.request_suffix.hash(&mut hash);
+    prompt.path.hash(&mut hash);
+    prompt.language.hash(&mut hash);
+    hash.finish()
 }
 
 impl AiCompletion {
@@ -50,6 +112,8 @@ impl AiCompletion {
         self.state = State::Idle;
         self.last_error = None;
         self.last_error_kind = None;
+        self.cached = None;
+        self.retry_after = None;
     }
 
     fn refresh_status(&mut self) {
@@ -95,6 +159,7 @@ impl AiCompletion {
         let menu = vec![
             StatusMenuEntry::action(toggle, "toggle"),
             StatusMenuEntry::action("Test connection", "test"),
+            StatusMenuEntry::action("Copy model name…", "select-model"),
             StatusMenuEntry::Separator,
             StatusMenuEntry::Header(format!("{} · {}", cfg.backend.label(), cfg.model)),
             StatusMenuEntry::action("Show status", "status"),
@@ -109,6 +174,7 @@ impl AiCompletion {
         let had_error = self.last_error.take().is_some();
         self.last_error_kind = None;
         self.state = State::Ok;
+        self.retry_after = None;
         if had_error {
             host::notify(
                 NotificationLevel::Info,
@@ -129,6 +195,7 @@ impl AiCompletion {
         self.last_error = Some(message.clone());
         self.last_error_kind = Some(failure.kind);
         self.state = State::Error;
+        self.retry_after = Some(Instant::now() + Duration::from_secs(5));
 
         if changed {
             let actions = [
@@ -151,8 +218,8 @@ impl AiCompletion {
 
     fn test_connection(&mut self, cfg: &Config) -> Result<String, Error> {
         let prompt = backend::test_prompt();
-        let request = match backend::request(cfg, &prompt) {
-            Ok(request) => request,
+        let (kind, result) = match send(cfg, &prompt) {
+            Ok(result) => result,
             Err(failure) => {
                 let message = failure.hint(cfg);
                 self.report(failure, cfg);
@@ -160,42 +227,37 @@ impl AiCompletion {
             }
         };
 
-        let mut http = HttpRequest::post(&request.url, request.body.clone())
-            .header("Content-Type", "application/json");
-        if let Some((name, value)) = request.auth {
-            http = http.header(name, &value);
-        }
-        http.timeout_ms = Some(cfg.timeout_ms);
-
-        match host::fetch(&http) {
-            Ok(response) if response.status == 200 => match backend::suggestion(&response.text()) {
-                Ok(Some(raw)) => {
-                    let text = postprocess::clean(&raw, &prompt.document_suffix, cfg.max_lines)
-                        .unwrap_or_default();
-                    let message = if text.is_empty() {
-                        "Connected. The model returned no text.".to_owned()
-                    } else {
-                        format!(
-                            "Connected. Suggestion: {}",
-                            text.lines().next().unwrap_or("")
-                        )
-                    };
-                    self.success(cfg);
-                    host::notify(NotificationLevel::Info, "AI Completion", &message);
-                    Ok(message)
+        match result {
+            Ok(response) if response.status == 200 => {
+                match backend::suggestion(&response.text(), kind) {
+                    Ok(Some(raw)) => {
+                        let text = postprocess::clean(&raw, &prompt.document_suffix, cfg.max_lines)
+                            .unwrap_or_default();
+                        let message = if text.is_empty() {
+                            "Connected. The model returned no text.".to_owned()
+                        } else {
+                            format!(
+                                "Connected. Suggestion: {}",
+                                text.lines().next().unwrap_or("")
+                            )
+                        };
+                        self.success(cfg);
+                        host::notify(NotificationLevel::Info, "AI Completion", &message);
+                        Ok(message)
+                    }
+                    Ok(None) => {
+                        self.success(cfg);
+                        let message = "Connected. The model returned no suggestion.";
+                        host::notify(NotificationLevel::Info, "AI Completion", message);
+                        Ok(message.to_owned())
+                    }
+                    Err(failure) => {
+                        let message = failure.hint(cfg);
+                        self.report(failure, cfg);
+                        Ok(message)
+                    }
                 }
-                Ok(None) => {
-                    self.success(cfg);
-                    let message = "Connected. The model returned no suggestion.";
-                    host::notify(NotificationLevel::Info, "AI Completion", message);
-                    Ok(message.to_owned())
-                }
-                Err(failure) => {
-                    let message = failure.hint(cfg);
-                    self.report(failure, cfg);
-                    Ok(message)
-                }
-            },
+            }
             Ok(response) => {
                 let failure = Failure::from_response(&response, cfg);
                 let message = failure.hint(cfg);
@@ -213,24 +275,98 @@ impl AiCompletion {
         }
     }
 
+    fn ollama_models(&self, cfg: &Config) -> Result<Vec<String>, Failure> {
+        let url = format!("{}/api/tags", cfg.endpoint.trim_end_matches('/'));
+        let mut request = HttpRequest::get(&url);
+        request.timeout_ms = Some(cfg.timeout_ms);
+        match host::fetch(&request) {
+            Ok(response) if response.status == 200 => {
+                let value: serde_json::Value = serde_json::from_str(&response.text())
+                    .map_err(|_| Failure::bad_response("Ollama did not return JSON"))?;
+                let mut names: Vec<String> = value["models"]
+                    .as_array()
+                    .map(|models| {
+                        models
+                            .iter()
+                            .filter_map(|model| model["name"].as_str().map(str::to_owned))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                names.sort();
+                names.dedup();
+                Ok(names)
+            }
+            Ok(response) => Err(Failure::from_response(&response, cfg)),
+            Err(error) => Err(Failure::from_error(error, cfg)
+                .unwrap_or_else(|| Failure::invalid("The model list request was cancelled."))),
+        }
+    }
+
+    fn select_model(&mut self, cfg: &Config) -> Result<Option<String>, Error> {
+        if cfg.backend != config::Backend::Ollama {
+            let message = "Model listing is only available for Ollama. Enter the model name in Settings › Plugins › AI Completion.";
+            host::notify(NotificationLevel::Info, "AI Completion", message);
+            return Ok(Some(message.to_owned()));
+        }
+        let models = match self.ollama_models(cfg) {
+            Ok(models) => models,
+            Err(failure) => {
+                let message = failure.hint(cfg);
+                self.report(failure, cfg);
+                return Ok(Some(message));
+            }
+        };
+        if models.is_empty() {
+            let message = format!(
+                "Ollama at {} has no models. Run `ollama pull {}` first.",
+                cfg.endpoint, cfg.model
+            );
+            host::notify(NotificationLevel::Info, "AI Completion", &message);
+            return Ok(Some(message));
+        }
+
+        let items: Vec<PickItem> = models
+            .iter()
+            .map(|model| PickItem::new(model, model))
+            .collect();
+        let Some(choice) = host::pick("AI Completion: choose an Ollama model", &items)? else {
+            return Ok(Some("Cancelled.".to_owned()));
+        };
+
+        let copied = host::copy_to_clipboard(&choice).is_ok();
+        let message = if copied {
+            format!("Copied `{choice}`. Paste it into Settings › Plugins › AI Completion › Model.")
+        } else {
+            format!("Model: {choice}. Set it in Settings › Plugins › AI Completion › Model.")
+        };
+        host::notify(NotificationLevel::Info, "AI Completion", &message);
+        Ok(Some(message))
+    }
+
     fn status_text(&self, cfg: &Config) -> String {
         let trigger = match cfg.trigger {
             config::Trigger::LineEnd => "line-end",
             config::Trigger::BeforePunctuation => "before-punctuation",
             config::Trigger::Always => "always",
         };
-        let fim = match cfg.fim.resolve(&cfg.model) {
-            config::Fim::Qwen => "qwen",
-            config::Fim::CodeLlama => "codellama",
-            config::Fim::None | config::Fim::Auto => "none",
-        };
+        let fim = cfg.fim.resolve(&cfg.model).as_str();
         let mut lines = vec![
             format!("Enabled: {}", if cfg.enabled { "yes" } else { "no" }),
             format!("Backend: {}", cfg.backend.label()),
             format!("Endpoint: {}", cfg.endpoint),
             format!("Model: {}", cfg.model),
+            format!("API: {}", cfg.api.as_str()),
             format!("Trigger: {trigger}"),
             format!("FIM: {fim}"),
+            format!("Context: {} / {} chars", cfg.prefix_chars, cfg.suffix_chars),
+            format!(
+                "Languages: {}",
+                if cfg.languages.is_empty() {
+                    "all".to_owned()
+                } else {
+                    cfg.languages.join(", ")
+                }
+            ),
             format!("Timeout: {} ms", cfg.timeout_ms),
         ];
         if let Some(error) = &self.last_error {
@@ -246,43 +382,60 @@ impl Providers for AiCompletion {
         if !cfg.enabled {
             return None;
         }
+        if self.retry_after.is_some_and(|at| Instant::now() < at) {
+            return None;
+        }
         let prompt = prompt::build(doc, at, &cfg)?;
+        let key = context_key(&cfg, &prompt);
+        if let Some((cached_key, cached)) = &self.cached
+            && *cached_key == key
+        {
+            return cached.clone().map(|insert_text| InlineSuggestion {
+                insert_text,
+                replace: None,
+            });
+        }
 
-        let request = match backend::request(&cfg, &prompt) {
-            Ok(request) => request,
+        let (kind, result) = match send(&cfg, &prompt) {
+            Ok(result) => result,
             Err(failure) => {
                 self.report(failure, &cfg);
                 return None;
             }
         };
 
-        let mut http = HttpRequest::post(&request.url, request.body)
-            .header("Content-Type", "application/json");
-        if let Some((name, value)) = request.auth {
-            http = http.header(name, &value);
-        }
-        http.timeout_ms = Some(cfg.timeout_ms);
-
-        match host::fetch(&http) {
-            Ok(response) if response.status == 200 => match backend::suggestion(&response.text()) {
-                Ok(Some(raw)) => {
-                    let text = postprocess::clean(&raw, &prompt.document_suffix, cfg.max_lines)?;
-                    self.success(&cfg);
-                    Some(InlineSuggestion {
-                        insert_text: text,
-                        replace: None,
-                    })
+        match result {
+            Ok(response) if response.status == 200 => {
+                match backend::suggestion(&response.text(), kind) {
+                    Ok(Some(raw)) => {
+                        let Some(text) =
+                            postprocess::clean(&raw, &prompt.document_suffix, cfg.max_lines)
+                        else {
+                            self.cached = Some((key, None));
+                            self.success(&cfg);
+                            return None;
+                        };
+                        self.cached = Some((key, Some(text.clone())));
+                        self.success(&cfg);
+                        Some(InlineSuggestion {
+                            insert_text: text,
+                            replace: None,
+                        })
+                    }
+                    Ok(None) => {
+                        self.cached = Some((key, None));
+                        self.success(&cfg);
+                        None
+                    }
+                    Err(failure) => {
+                        self.cached = None;
+                        self.report(failure, &cfg);
+                        None
+                    }
                 }
-                Ok(None) => {
-                    self.success(&cfg);
-                    None
-                }
-                Err(failure) => {
-                    self.report(failure, &cfg);
-                    None
-                }
-            },
+            }
             Ok(response) => {
+                self.cached = None;
                 self.report(Failure::from_response(&response, &cfg), &cfg);
                 None
             }
@@ -290,6 +443,7 @@ impl Providers for AiCompletion {
             Err(Error::Cancelled) => None,
             Err(error) => {
                 if let Some(failure) = Failure::from_error(error, &cfg) {
+                    self.cached = None;
                     self.report(failure, &cfg);
                 }
                 None
@@ -334,13 +488,21 @@ impl Plugin for AiCompletion {
                 self.state = State::Idle;
                 self.last_error = None;
                 self.last_error_kind = None;
+                self.cached = None;
+                self.retry_after = None;
                 self.refresh_status_with(&next);
                 host::notify(NotificationLevel::Info, "AI Completion", message);
                 Ok(Some(message.to_owned()))
             }
             "test" => {
                 let cfg = self.config();
+                self.retry_after = None;
+                self.cached = None;
                 self.test_connection(&cfg).map(Some)
+            }
+            "select-model" => {
+                let cfg = self.config();
+                self.select_model(&cfg)
             }
             "status" => {
                 let cfg = self.config();
@@ -356,7 +518,8 @@ impl Plugin for AiCompletion {
                      3. Choose the backend: Ollama, OpenAI or Custom.\n\
                      4. Ollama: `ollama serve` and `ollama pull {}`.\n\
                      5. Set the endpoint and model, then apply the value to approve the host.\n\
-                     6. Run “AI Completion: Test Connection”.\n\n\
+                     6. Use “AI Completion: Copy Model Name…” to list Ollama models.\n\
+                     7. Run “AI Completion: Test Connection”.\n\n\
                      Current: {} · {}\n{}",
                     cfg.model,
                     cfg.backend.label(),
@@ -498,6 +661,7 @@ mod tests {
         host.set_secret("api-key", "sk-test");
         host.set_setting("backend", "\"openai\"");
         host.set_setting("endpoint", "\"https://api.openai.com\"");
+        host.set_setting("model", "\"gpt-3.5-turbo-instruct\"");
         host.on_fetch(|_| {
             Ok(HttpResponse {
                 status: 200,
@@ -540,5 +704,78 @@ mod tests {
         let text = plugin.status_text(&cfg);
         assert!(text.contains("Backend: Ollama"));
         assert!(text.contains("qwen2.5-coder:1.5b"));
+        assert!(text.contains("API: auto"));
+        assert!(text.contains("Languages: all"));
+    }
+
+    #[test]
+    fn an_identical_context_is_served_from_the_cache() {
+        let host = host(&["events", "net:localhost"]);
+        host.on_fetch(|_| {
+            Ok(HttpResponse {
+                status: 200,
+                headers: vec![],
+                body: br#"{"choices":[{"text":"x"}]}"#.to_vec(),
+            })
+        });
+        let mut plugin = AiCompletion::default();
+        let first = plugin
+            .inline_completion(&doc("let x = "), Position::new(0, 8))
+            .unwrap();
+        let second = plugin
+            .inline_completion(&doc("let x = "), Position::new(0, 8))
+            .unwrap();
+        assert_eq!(first.insert_text, "x");
+        assert_eq!(second.insert_text, "x");
+        assert_eq!(host.requests().len(), 1, "the second call used the cache");
+    }
+
+    #[test]
+    fn a_custom_server_falls_back_to_chat_completions() {
+        let host = host(&["events", "net:localhost"]);
+        host.set_setting("backend", "\"custom\"");
+        host.set_setting("endpoint", "\"https://localhost:9999\"");
+        host.set_setting("model", "\"gpt-4o-mini\"");
+        host.on_fetch(|request| {
+            if request.url.ends_with("/v1/completions") {
+                Ok(HttpResponse {
+                    status: 404,
+                    headers: vec![],
+                    body: b"{}".to_vec(),
+                })
+            } else {
+                assert!(request.url.ends_with("/v1/chat/completions"));
+                Ok(HttpResponse {
+                    status: 200,
+                    headers: vec![],
+                    body: br#"{"choices":[{"message":{"content":"a + b"}}]}"#.to_vec(),
+                })
+            }
+        });
+        let mut plugin = AiCompletion::default();
+        let suggestion = plugin
+            .inline_completion(&doc("let x = "), Position::new(0, 8))
+            .unwrap();
+        assert_eq!(suggestion.insert_text, "a + b");
+        assert_eq!(host.requests().len(), 2);
+        assert!(host.requests()[1].url.ends_with("/v1/chat/completions"));
+    }
+
+    #[test]
+    fn lists_ollama_models_for_the_picker() {
+        let host = host(&["events", "net:localhost"]);
+        host.on_fetch(|request| {
+            assert!(request.url.ends_with("/api/tags"));
+            Ok(HttpResponse {
+                status: 200,
+                headers: vec![],
+                body: br#"{"models":[{"name":"qwen2.5-coder:1.5b"},{"name":"codellama:7b"}]}"#
+                    .to_vec(),
+            })
+        });
+        let plugin = AiCompletion::default();
+        let cfg = Config::load();
+        let models = plugin.ollama_models(&cfg).unwrap();
+        assert_eq!(models, vec!["codellama:7b", "qwen2.5-coder:1.5b"]);
     }
 }

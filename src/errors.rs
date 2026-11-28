@@ -179,16 +179,9 @@ mod tests {
 
     fn cfg() -> Config {
         Config {
-            enabled: true,
-            backend: Backend::Ollama,
             endpoint: "http://localhost:11434".into(),
             model: "qwen2.5-coder:1.5b".into(),
-            trigger: crate::config::Trigger::BeforePunctuation,
-            fim: crate::config::Fim::None,
-            max_tokens: 64,
-            max_lines: 2,
-            timeout_ms: 4_000,
-            skip_globs: vec![],
+            ..Config::default()
         }
     }
 

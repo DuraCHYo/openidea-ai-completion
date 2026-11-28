@@ -1,48 +1,111 @@
-//! Request/response shapes for the OpenAI-compatible `/v1/completions` API.
+//! Request/response shapes for OpenAI-compatible completions: the legacy
+//! `/v1/completions` API (prompt + suffix) and the `/v1/chat/completions`
+//! fallback used by chat-only models and servers.
 
 use openidea_plugin::host;
 use serde_json::{Value, json};
 
-use crate::config::Config;
+use crate::config::{Api, Backend, Config};
 use crate::errors::Failure;
 use crate::prompt::Prompt;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RequestKind {
+    Completions,
+    Chat,
+}
 
 pub struct Request {
     pub url: String,
     pub body: String,
     pub auth: Option<(&'static str, String)>,
+    pub kind: RequestKind,
 }
 
 pub fn request(cfg: &Config, prompt: &Prompt) -> Result<Request, Failure> {
+    request_kind(cfg, prompt, preferred_kind(cfg))
+}
+
+pub fn preferred_kind(cfg: &Config) -> RequestKind {
+    match cfg.api {
+        Api::Chat => RequestKind::Chat,
+        Api::Completions => RequestKind::Completions,
+        Api::Auto => match cfg.backend {
+            // An instruct model lives on the legacy completions endpoint; a
+            // chat model on a modern OpenAI model list does not.
+            Backend::OpenAi if !cfg.model.to_ascii_lowercase().contains("instruct") => {
+                RequestKind::Chat
+            }
+            _ => RequestKind::Completions,
+        },
+    }
+}
+
+pub fn request_kind(cfg: &Config, prompt: &Prompt, kind: RequestKind) -> Result<Request, Failure> {
     if cfg.endpoint.trim().is_empty() {
         return Err(Failure::invalid(
             "No endpoint is configured. Open Settings › Plugins › AI Completion and set one.",
         ));
     }
 
-    let url = format!("{}/v1/completions", cfg.endpoint.trim_end_matches('/'));
-    let body = json!({
-        "model": cfg.model,
-        "prompt": prompt.text,
-        "suffix": prompt.request_suffix,
-        "max_tokens": cfg.max_tokens,
-        "temperature": 0,
-        "stream": false,
-        "stop": ["\n\n"],
-    })
-    .to_string();
+    let base = cfg.endpoint.trim_end_matches('/');
+    let (url, body) = match kind {
+        RequestKind::Completions => (
+            format!("{base}/v1/completions"),
+            json!({
+                "model": cfg.model,
+                "prompt": prompt.text,
+                "suffix": prompt.request_suffix,
+                "max_tokens": cfg.max_tokens,
+                "temperature": 0,
+                "stream": false,
+                "stop": ["\n\n"],
+            })
+            .to_string(),
+        ),
+        RequestKind::Chat => {
+            let system = "You are an inline code completion engine. Output only the code to insert at <CURSOR>. Do not wrap it in markdown fences. Do not explain. If nothing should be inserted, return an empty string.";
+            let user = format!(
+                "File: {}\nLanguage: {}\n\n```{}\n{}<CURSOR>{}```",
+                prompt.path,
+                prompt.language,
+                prompt.language,
+                prompt.document_prefix,
+                prompt.document_suffix
+            );
+            (
+                format!("{base}/v1/chat/completions"),
+                json!({
+                    "model": cfg.model,
+                    "messages": [
+                        { "role": "system", "content": system },
+                        { "role": "user", "content": user },
+                    ],
+                    "max_tokens": cfg.max_tokens,
+                    "temperature": 0,
+                    "stream": false,
+                    "stop": ["\n\n"],
+                })
+                .to_string(),
+            )
+        }
+    };
 
-    let auth = auth_for(cfg);
-    Ok(Request { url, body, auth })
+    Ok(Request {
+        url,
+        body,
+        auth: auth_for(cfg),
+        kind,
+    })
 }
 
 fn auth_for(cfg: &Config) -> Option<(&'static str, String)> {
     let has = |name: &str| host::secret_is_set(name);
     match cfg.backend {
-        crate::config::Backend::OpenAi if is_openai(&cfg.endpoint) && has("api-key") => {
+        Backend::OpenAi if is_openai(&cfg.endpoint) && has("api-key") => {
             Some(("Authorization", "Bearer {{secret:api-key}}".into()))
         }
-        crate::config::Backend::Custom if has("custom-api-key") => {
+        Backend::Custom if has("custom-api-key") => {
             Some(("Authorization", "Bearer {{secret:custom-api-key}}".into()))
         }
         _ => None,
@@ -60,8 +123,9 @@ pub fn is_openai(endpoint: &str) -> bool {
     matches!(authority, "api.openai.com" | "api.openai.com:443")
 }
 
-/// The suggestion in a `/v1/completions` response.
-pub fn suggestion(body: &str) -> Result<Option<String>, Failure> {
+/// The suggestion in a response, from `choices[0].text` or
+/// `choices[0].message.content`.
+pub fn suggestion(body: &str, kind: RequestKind) -> Result<Option<String>, Failure> {
     let value: Value = serde_json::from_str(body)
         .map_err(|_| Failure::bad_response("the server did not return JSON"))?;
 
@@ -69,7 +133,10 @@ pub fn suggestion(body: &str) -> Result<Option<String>, Failure> {
         return Err(Failure::server(error));
     }
 
-    let text = value["choices"][0]["text"].as_str();
+    let text = match kind {
+        RequestKind::Completions => value["choices"][0]["text"].as_str(),
+        RequestKind::Chat => value["choices"][0]["message"]["content"].as_str(),
+    };
     Ok(text
         .map(str::to_owned)
         .filter(|text| !text.trim().is_empty()))
@@ -80,41 +147,71 @@ pub fn test_prompt() -> Prompt {
     Prompt {
         text: "fn add(a: i32, b: i32) -> i32 {\n    ".into(),
         request_suffix: "\n}\n".into(),
+        document_prefix: "fn add(a: i32, b: i32) -> i32 {\n    ".into(),
         document_suffix: "\n}\n".into(),
+        path: "a.rs".into(),
+        language: "rust".into(),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::{Config, Fim};
+    use crate::config::Fim;
     use openidea_plugin::mock::MockHost;
 
     fn cfg() -> Config {
         Config {
-            enabled: true,
-            backend: crate::config::Backend::Ollama,
             endpoint: "http://localhost:11434".into(),
             model: "m".into(),
-            trigger: crate::config::Trigger::BeforePunctuation,
             fim: Fim::None,
-            max_tokens: 64,
-            max_lines: 2,
-            timeout_ms: 4_000,
             skip_globs: vec![],
+            ..Config::default()
         }
     }
 
     #[test]
     fn asks_with_prompt_and_suffix() {
-        let host = MockHost::install();
+        let _host = MockHost::install();
         let req = request(&cfg(), &test_prompt()).unwrap();
         assert_eq!(req.url, "http://localhost:11434/v1/completions");
+        assert_eq!(req.kind, RequestKind::Completions);
         let body: Value = serde_json::from_str(&req.body).unwrap();
         assert_eq!(body["prompt"], "fn add(a: i32, b: i32) -> i32 {\n    ");
         assert_eq!(body["suffix"], "\n}\n");
         assert!(req.auth.is_none());
-        drop(host);
+    }
+
+    #[test]
+    fn chat_uses_messages_and_the_document_suffix() {
+        let _host = MockHost::install();
+        let mut c = cfg();
+        c.backend = Backend::Custom;
+        c.endpoint = "https://llm.example.com".into();
+        c.model = "gpt-4o-mini".into();
+        c.api = Api::Chat;
+        let req = request(&c, &test_prompt()).unwrap();
+        assert_eq!(req.url, "https://llm.example.com/v1/chat/completions");
+        assert_eq!(req.kind, RequestKind::Chat);
+        let body: Value = serde_json::from_str(&req.body).unwrap();
+        assert_eq!(body["messages"][0]["role"], "system");
+        let user = body["messages"][1]["content"].as_str().unwrap();
+        assert!(user.contains("<CURSOR>"));
+        assert!(user.contains("\n}\n"));
+    }
+
+    #[test]
+    fn auto_picks_chat_for_modern_openai_models() {
+        let mut c = cfg();
+        c.backend = Backend::OpenAi;
+        c.endpoint = "https://api.openai.com".into();
+        c.model = "gpt-4o-mini".into();
+        assert_eq!(preferred_kind(&c), RequestKind::Chat);
+        c.model = "gpt-3.5-turbo-instruct".into();
+        assert_eq!(preferred_kind(&c), RequestKind::Completions);
+        c.api = Api::Completions;
+        c.model = "gpt-4o-mini".into();
+        assert_eq!(preferred_kind(&c), RequestKind::Completions);
     }
 
     #[test]
@@ -122,8 +219,9 @@ mod tests {
         let host = MockHost::install().with_capabilities(&["secrets"]);
         host.set_secret("api-key", "sk-test");
         let mut c = cfg();
-        c.backend = crate::config::Backend::OpenAi;
+        c.backend = Backend::OpenAi;
         c.endpoint = "https://api.openai.com".into();
+        c.model = "gpt-3.5-turbo-instruct".into();
         let req = request(&c, &test_prompt()).unwrap();
         assert!(req.auth.is_some());
         assert!(is_openai("https://api.openai.com/v1"));
@@ -138,7 +236,7 @@ mod tests {
         host.set_secret("api-key", "sk-openai");
         host.set_secret("custom-api-key", "sk-custom");
         let mut c = cfg();
-        c.backend = crate::config::Backend::Custom;
+        c.backend = Backend::Custom;
         c.endpoint = "https://llm.example.com".into();
         let req = request(&c, &test_prompt()).unwrap();
         assert_eq!(req.auth.unwrap().1, "Bearer {{secret:custom-api-key}}");
@@ -146,11 +244,24 @@ mod tests {
     }
 
     #[test]
-    fn parses_text_and_server_errors() {
+    fn parses_text_chat_and_server_errors() {
         let ok = r#"{"choices":[{"text":"a + b\n"}]}"#;
-        assert_eq!(suggestion(ok).unwrap().as_deref(), Some("a + b\n"));
+        assert_eq!(
+            suggestion(ok, RequestKind::Completions).unwrap().as_deref(),
+            Some("a + b\n")
+        );
+        let chat = r#"{"choices":[{"message":{"content":"a + b"}}]}"#;
+        assert_eq!(
+            suggestion(chat, RequestKind::Chat).unwrap().as_deref(),
+            Some("a + b")
+        );
         let err = r#"{"error":{"message":"model 'm' not found"}}"#;
-        assert_eq!(suggestion(err).unwrap_err().message, "model 'm' not found");
-        assert!(suggestion("not json").is_err());
+        assert_eq!(
+            suggestion(err, RequestKind::Completions)
+                .unwrap_err()
+                .message,
+            "model 'm' not found"
+        );
+        assert!(suggestion("not json", RequestKind::Completions).is_err());
     }
 }

@@ -7,9 +7,6 @@ use openidea_plugin::text;
 
 use crate::config::{Config, Fim, Trigger, should_skip};
 
-/// Context sent around the caret.
-const PREFIX_CHARS: usize = 3_000;
-const SUFFIX_CHARS: usize = 1_000;
 /// Above this, a file is almost certainly generated or minified.
 const MAX_FILE_BYTES: usize = 1_500_000;
 
@@ -18,12 +15,24 @@ pub struct Prompt {
     pub text: String,
     /// The `suffix` field; empty when FIM tokens are embedded in `text`.
     pub request_suffix: String,
+    /// The document text before the caret, without FIM tokens.
+    pub document_prefix: String,
     /// The document's text after the caret, for removing an echoed suffix.
     pub document_suffix: String,
+    pub path: String,
+    pub language: String,
 }
 
 pub fn build(doc: &Document, at: Position, cfg: &Config) -> Option<Prompt> {
     if doc.text.len() > MAX_FILE_BYTES {
+        return None;
+    }
+    if !cfg.languages.is_empty()
+        && !cfg
+            .languages
+            .iter()
+            .any(|language| language.eq_ignore_ascii_case(&doc.language))
+    {
         return None;
     }
     if should_skip(&doc.path, &cfg.skip_globs) {
@@ -41,14 +50,17 @@ pub fn build(doc: &Document, at: Position, cfg: &Config) -> Option<Prompt> {
         return None;
     }
 
-    let prefix = tail(before, PREFIX_CHARS);
-    let suffix = head(after, SUFFIX_CHARS);
+    let prefix = tail(before, cfg.prefix_chars);
+    let suffix = head(after, cfg.suffix_chars);
     let (text, request_suffix) = apply_fim(prefix, suffix, cfg);
 
     Some(Prompt {
         text,
         request_suffix,
+        document_prefix: prefix.to_owned(),
         document_suffix: suffix.to_owned(),
+        path: doc.path.clone(),
+        language: doc.language.clone(),
     })
 }
 
@@ -101,16 +113,10 @@ mod tests {
 
     fn cfg() -> Config {
         Config {
-            enabled: true,
-            backend: crate::config::Backend::Ollama,
-            endpoint: "http://localhost:11434".into(),
-            model: "qwen2.5-coder:1.5b".into(),
             trigger: Trigger::BeforePunctuation,
             fim: Fim::None,
-            max_tokens: 64,
-            max_lines: 2,
-            timeout_ms: 4_000,
             skip_globs: vec![".env".into(), "**/node_modules/**".into()],
+            ..Config::default()
         }
     }
 
@@ -175,5 +181,28 @@ mod tests {
         assert!(p.text.starts_with("<|fim_prefix|>let x = "));
         assert!(p.text.ends_with("<|fim_suffix|>\n<|fim_middle|>"));
         assert_eq!(p.request_suffix, "");
+        assert_eq!(p.document_prefix, "let x = ");
+    }
+
+    #[test]
+    fn the_language_filter_is_opt_in() {
+        let mut c = cfg();
+        c.languages = vec!["go".into()];
+        assert!(build(&doc("let x = \n"), Position::new(1, 0), &c).is_none());
+        c.languages = vec!["Rust".into()];
+        assert!(build(&doc("let x = \n"), Position::new(1, 0), &c).is_some());
+        c.languages.clear();
+        assert!(build(&doc("let x = \n"), Position::new(1, 0), &c).is_some());
+    }
+
+    #[test]
+    fn context_limits_are_honoured() {
+        let mut c = cfg();
+        c.trigger = Trigger::Always;
+        c.prefix_chars = 5;
+        c.suffix_chars = 2;
+        let p = build(&doc("abcdefghij---"), Position::new(0, 10), &c).unwrap();
+        assert_eq!(p.document_prefix, "fghij");
+        assert_eq!(p.document_suffix, "--");
     }
 }

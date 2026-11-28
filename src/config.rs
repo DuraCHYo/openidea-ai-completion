@@ -46,6 +46,31 @@ impl Backend {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Api {
+    Auto,
+    Completions,
+    Chat,
+}
+
+impl Api {
+    pub fn parse(value: &str) -> Self {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "completions" | "completion" => Self::Completions,
+            "chat" | "chat-completions" => Self::Chat,
+            _ => Self::Auto,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Completions => "completions",
+            Self::Chat => "chat",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Trigger {
     LineEnd,
     BeforePunctuation,
@@ -90,6 +115,15 @@ impl Fim {
             other => other,
         }
     }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::None => "none",
+            Self::Qwen => "qwen",
+            Self::CodeLlama => "codellama",
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -98,22 +132,39 @@ pub struct Config {
     pub backend: Backend,
     pub endpoint: String,
     pub model: String,
+    pub api: Api,
     pub trigger: Trigger,
     pub fim: Fim,
     pub max_tokens: u32,
     pub max_lines: u32,
     pub timeout_ms: u32,
+    pub prefix_chars: usize,
+    pub suffix_chars: usize,
+    pub languages: Vec<String>,
     pub skip_globs: Vec<String>,
 }
 
 pub const DEFAULT_SKIP_GLOBS: &[&str] = &[
     ".env",
     ".env.*",
+    ".npmrc",
+    ".pypirc",
+    ".netrc",
+    ".pgpass",
+    ".htpasswd",
+    "secrets.*",
+    "credentials.*",
     "*.pem",
     "*.key",
     "*.p12",
     "*.pfx",
+    "*.p8",
+    "*.keystore",
+    "*.jks",
+    "*.kdbx",
     "id_rsa*",
+    "id_ed25519*",
+    "id_ecdsa*",
     "*.min.js",
     "*.min.css",
     "*.map",
@@ -124,6 +175,28 @@ pub const DEFAULT_SKIP_GLOBS: &[&str] = &[
     "**/target/**",
     "**/vendor/**",
 ];
+
+impl Default for Config {
+    fn default() -> Self {
+        let backend = Backend::Ollama;
+        Self {
+            enabled: true,
+            backend,
+            endpoint: backend.default_endpoint().to_owned(),
+            model: backend.default_model().to_owned(),
+            api: Api::Auto,
+            trigger: Trigger::BeforePunctuation,
+            fim: Fim::Auto,
+            max_tokens: 64,
+            max_lines: 2,
+            timeout_ms: 4_000,
+            prefix_chars: 3_000,
+            suffix_chars: 1_000,
+            languages: Vec::new(),
+            skip_globs: DEFAULT_SKIP_GLOBS.iter().map(|s| (*s).to_owned()).collect(),
+        }
+    }
+}
 
 impl Config {
     pub fn load() -> Self {
@@ -149,11 +222,15 @@ impl Config {
             backend,
             endpoint,
             model,
+            api: Api::parse(&string_setting("api", "auto")),
             trigger: Trigger::parse(&string_setting("trigger", "before-punctuation")),
             fim: Fim::parse(&string_setting("fim", "auto")),
             max_tokens: int_setting("maxTokens", 64, 8, 512),
             max_lines: int_setting("maxLines", 2, 0, 32),
             timeout_ms: int_setting("timeoutMs", 4_000, 500, 60_000),
+            prefix_chars: int_setting("prefixChars", 3_000, 100, 20_000) as usize,
+            suffix_chars: int_setting("suffixChars", 1_000, 0, 20_000) as usize,
+            languages: string_list_setting("languages"),
             skip_globs: skip_globs_setting(),
         }
     }
@@ -188,6 +265,12 @@ fn skip_globs_setting() -> Vec<String> {
         return globs;
     }
     DEFAULT_SKIP_GLOBS.iter().map(|s| (*s).to_owned()).collect()
+}
+
+fn string_list_setting(key: &str) -> Vec<String> {
+    host::setting(key)
+        .and_then(|json| serde_json::from_str::<Vec<String>>(&json).ok())
+        .unwrap_or_default()
 }
 
 /// `scheme://host[:port]/path` → `host[:port]`.
@@ -256,6 +339,9 @@ mod tests {
         assert_eq!(Backend::OpenAi.default_endpoint(), "https://api.openai.com");
         assert_eq!(Backend::parse("CUSTOM"), Backend::Custom);
         assert_eq!(Backend::parse("anything else"), Backend::Ollama);
+        assert_eq!(Api::parse("chat"), Api::Chat);
+        assert_eq!(Api::parse("something"), Api::Auto);
+        assert_eq!(Config::default().api, Api::Auto);
     }
 
     #[test]
@@ -272,6 +358,8 @@ mod tests {
     fn skip_globs_match_names_and_paths() {
         let globs: Vec<String> = DEFAULT_SKIP_GLOBS.iter().map(|s| (*s).to_owned()).collect();
         assert!(should_skip("/p/.env", &globs));
+        assert!(should_skip("/p/.npmrc", &globs));
+        assert!(should_skip("/p/secrets.yaml", &globs));
         assert!(should_skip("/p/certs/server.pem", &globs));
         assert!(should_skip("/p/node_modules/lib/a.js", &globs));
         assert!(should_skip("C:\\p\\target\\debug\\a.rs", &globs));

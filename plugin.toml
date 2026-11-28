@@ -1,10 +1,10 @@
 id = "depishev.ai-completion"
 name = "AI Completion (fork)"
 version = "0.2.0"
-description = "Inline code suggestions (ghost text) from Ollama or any OpenAI-compatible endpoint, with a settings page, status bar and actionable errors."
+description = "Inline code suggestions (ghost text) from Ollama or any OpenAI-compatible endpoint, with a settings page, status bar, chat fallback, model picker and actionable errors."
 authors = ["depishev"]
 license = "Apache-2.0"
-change-notes = "0.2.0 — settings page, status bar, actionable errors, custom OpenAI-compatible endpoints, fill-in-the-middle formats, suffix-echo fix."
+change-notes = "0.2.0 — settings page, status bar, actionable errors, custom endpoints, chat-completions fallback, response cache, model picker, language filter."
 categories = ["ai"]
 engines.openidea = "^1.18"
 wasm = "dist/plugin.wasm"
@@ -14,7 +14,7 @@ activation = ["on-event:settings-changed"]
 required = ["events", "storage"]
 # The default endpoints are covered by the first two grants. Any other endpoint
 # is approved by the user when the `endpoint` setting is applied in Settings.
-optional = ["net:localhost", "net:api.openai.com", "net:setting:endpoint", "net.http:setting:endpoint", "secrets"]
+optional = ["net:localhost", "net:api.openai.com", "net:setting:endpoint", "net.http:setting:endpoint", "secrets", "clipboard"]
 
 [contributes.settings]
 title = "AI Completion"
@@ -27,6 +27,10 @@ schema = "settings.schema.json"
 [[contributes.settings.pages.actions]]
 title = "Test connection"
 command = "test"
+
+[[contributes.settings.pages.actions]]
+title = "Select Ollama model…"
+command = "select-model"
 
 [[contributes.providers]]
 kinds = ["inline-completion"]
@@ -50,6 +54,11 @@ category = "AI Completion"
 [[contributes.commands]]
 id = "test"
 title = "AI Completion: Test Connection"
+category = "AI Completion"
+
+[[contributes.commands]]
+id = "select-model"
+title = "AI Completion: Copy Model Name…"
 category = "AI Completion"
 
 [[contributes.commands]]

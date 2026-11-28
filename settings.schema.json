@@ -26,6 +26,13 @@
       "enum": ["line-end", "before-punctuation", "always"],
       "default": "before-punctuation"
     },
+    "api": {
+      "type": "string",
+      "title": "API",
+      "description": "auto uses /v1/completions for Ollama and instruct models, /v1/chat/completions for modern OpenAI models, and retries a custom server on chat when completions is missing.",
+      "enum": ["auto", "completions", "chat"],
+      "default": "auto"
+    },
     "fim": {
       "type": "string",
       "title": "Fill-in-the-middle format",
@@ -51,6 +58,25 @@
       "description": "How long to wait for the model. Inline suggestions should stay short.",
       "default": 4000
     },
+    "prefixChars": {
+      "type": "integer",
+      "title": "Prefix context (chars)",
+      "description": "How much text before the caret is sent.",
+      "default": 3000
+    },
+    "suffixChars": {
+      "type": "integer",
+      "title": "Suffix context (chars)",
+      "description": "How much text after the caret is sent. 0 disables the suffix.",
+      "default": 1000
+    },
+    "languages": {
+      "type": "array",
+      "title": "Only these languages",
+      "description": "Editor language ids (rust, go, typescript, …). Empty means every language.",
+      "items": { "type": "string" },
+      "default": []
+    },
     "skipGlobs": {
       "type": "array",
       "title": "Skip these files",
@@ -59,11 +85,24 @@
       "default": [
         ".env",
         ".env.*",
+        ".npmrc",
+        ".pypirc",
+        ".netrc",
+        ".pgpass",
+        ".htpasswd",
+        "secrets.*",
+        "credentials.*",
         "*.pem",
         "*.key",
         "*.p12",
         "*.pfx",
+        "*.p8",
+        "*.keystore",
+        "*.jks",
+        "*.kdbx",
         "id_rsa*",
+        "id_ed25519*",
+        "id_ecdsa*",
         "*.min.js",
         "*.min.css",
         "*.map",

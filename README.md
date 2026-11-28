@@ -7,16 +7,23 @@ OpenAI-compatible `/v1/completions` endpoint. This is a fork of the official
 ## What is different from the official 0.1.0
 
 - **Settings page** under Settings › Plugins › AI Completion: backend, endpoint,
-  model, trigger mode, FIM format, token/line limits, timeout and skip globs.
+  model, API (`auto`/`completions`/`chat`), trigger mode, FIM format, token/line
+  limits, timeout, prefix/suffix context, language filter and skip globs.
   No more editing storage through commands.
 - **Status bar item** with the current model, an error state, and a menu
-  (enable/disable, test connection, show status).
+  (enable/disable, test connection, copy a model name, show status).
 - **Actionable errors** instead of silent log lines: Ollama not running,
   model missing (`ollama pull …`), denied network grant, 401/429, timeout.
   Notifications are sent once per error kind, not on every keystroke.
 - **Custom endpoints** through `net:setting:endpoint`: LM Studio, llama.cpp,
   vLLM, OpenRouter, a corporate gateway. The IDE asks the user to approve the
   host when the endpoint setting is applied.
+- **Chat fallback**: a custom server without `/v1/completions` is retried on
+  `/v1/chat/completions`; modern OpenAI models use chat automatically.
+- **One-entry cache** keyed by prefix, suffix and model settings, so the same
+  context is not sent twice.
+- **Ollama model picker**: “AI Completion: Copy Model Name…” lists
+  `ollama list` results and copies the chosen name for the settings page.
 - **Separate API keys** for OpenAI (`api-key`) and custom hosts
   (`custom-api-key`); the OpenAI key is never sent to another host.
 - **Suffix-echo fix**: Ollama sometimes returns `a + b\n}` for a document that
@@ -64,9 +71,10 @@ capabilities (`events`, `storage`, and the network hosts you use).
      `https://api.openai.com`); enter a URL for a custom server.
    - Model: empty for the backend default (`qwen2.5-coder:1.5b` or
      `gpt-3.5-turbo-instruct`).
+   - API: `auto` (recommended), `completions` or `chat`.
    - For Ollama: `ollama serve` and `ollama pull qwen2.5-coder:1.5b`.
 3. Run **AI Completion: Test Connection** from Find Action or the status bar
-   menu.
+   menu. **AI Completion: Copy Model Name…** lists the Ollama models.
 4. In the editor, type at the end of a line, pause, and accept with `Tab`.
 
 `auto` FIM keeps the server-side `suffix` field. Pick `qwen` or `codellama`
@@ -77,6 +85,7 @@ native endpoints already handle `suffix` themselves.
 
 - `AI Completion: Enable / Disable` — also the status bar click.
 - `AI Completion: Test Connection`
+- `AI Completion: Copy Model Name…` — lists Ollama models and copies the name.
 - `AI Completion: Show Status`
 - `AI Completion: Setup Help`
 
