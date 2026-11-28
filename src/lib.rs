@@ -322,11 +322,15 @@ impl AiCompletion {
             }
         };
         if models.is_empty() {
+            let pull = if cfg.backend == config::Backend::Ollama {
+                format!(" For Ollama run `ollama pull {}` first.", cfg.model)
+            } else {
+                String::new()
+            };
             let message = format!(
-                "{} at {} reported no models. For Ollama run `ollama pull {}` first.",
+                "{} at {} reported no models.{pull}",
                 cfg.backend.label(),
-                cfg.endpoint,
-                cfg.model
+                cfg.endpoint
             );
             host::notify(NotificationLevel::Info, "AI Completion", &message);
             return Ok(Some(message));

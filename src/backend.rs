@@ -131,7 +131,9 @@ pub fn suggestion(body: &str, kind: RequestKind) -> Result<Option<String>, Failu
 
     let text = match kind {
         RequestKind::Completions => value["choices"][0]["text"].as_str(),
-        RequestKind::Chat => value["choices"][0]["message"]["content"].as_str(),
+        RequestKind::Chat => value["choices"][0]["message"]["content"]
+            .as_str()
+            .or_else(|| value["choices"][0]["message"]["content"][0]["text"].as_str()),
     };
     Ok(text
         .map(str::to_owned)
@@ -256,6 +258,11 @@ mod tests {
         let chat = r#"{"choices":[{"message":{"content":"a + b"}}]}"#;
         assert_eq!(
             suggestion(chat, RequestKind::Chat).unwrap().as_deref(),
+            Some("a + b")
+        );
+        let parts = r#"{"choices":[{"message":{"content":[{"type":"text","text":"a + b"}]}}]}"#;
+        assert_eq!(
+            suggestion(parts, RequestKind::Chat).unwrap().as_deref(),
             Some("a + b")
         );
         let err = r#"{"error":{"message":"model 'm' not found"}}"#;
