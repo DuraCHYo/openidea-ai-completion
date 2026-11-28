@@ -135,12 +135,16 @@ impl AiCompletion {
                 NotificationAction::new("Test connection", "test"),
                 NotificationAction::new("Show status", "status"),
             ];
-            let _ = host::notify_with_actions(
+            if host::notify_with_actions(
                 NotificationLevel::Warning,
                 "AI Completion",
                 &message,
                 &actions,
-            );
+            )
+            .is_err()
+            {
+                host::notify(NotificationLevel::Warning, "AI Completion", &message);
+            }
         }
         self.refresh_status_with(cfg);
     }
