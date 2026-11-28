@@ -109,3 +109,16 @@ native endpoints already handle `suffix` themselves.
 ## License
 
 Apache-2.0. Based on the official OpenIDEA `ai-completion` plugin.
+
+## Кратко по-русски
+
+1. Запустите OpenIDEA, откройте **Settings › Plugins** и нажмите **Reload**.
+   Появится **AI Completion (fork)**; выдайте права.
+2. Отключите официальный **AI Completion**, чтобы не было двух провайдеров.
+3. В **Settings › Plugins › AI Completion** выберите backend `ollama`,
+   endpoint и model можно оставить пустыми — подставятся
+   `http://localhost:11434` и `qwen2.5-coder:1.5b`.
+4. В **Settings › Editor › General › Inline Completion** включите подсказки.
+5. Запустите **AI Completion: Test Connection**. В редакторе встаньте в конец
+   строки и подождите; `Tab` принимает подсказку, `Esc` скрывает.
+
