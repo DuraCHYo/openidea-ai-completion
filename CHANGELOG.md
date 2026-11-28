@@ -9,6 +9,9 @@
   status report; shown at startup.
 - Actionable, throttled error notifications (Ollama offline, missing model,
   denied host, 401/403, 429, timeout, context length).
+- A visible **AI Completion output panel**: Test connection, status, setup help
+  and the first request/result/error of each plugin instance are written there;
+  Test and Status open it automatically.
 - Custom OpenAI-compatible endpoints, approved through the `endpoint` setting.
 - `/v1/chat/completions` fallback and automatic chat for modern OpenAI models.
 - One-entry response cache and a short retry cooldown after failures.

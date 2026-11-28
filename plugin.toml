@@ -32,6 +32,10 @@ command = "test"
 title = "Select model…"
 command = "select-model"
 
+[[contributes.settings.pages.actions]]
+title = "Show output"
+command = "show-output"
+
 [[contributes.providers]]
 kinds = ["inline-completion"]
 languages = ["*"]
@@ -64,6 +68,11 @@ category = "AI Completion"
 [[contributes.commands]]
 id = "status"
 title = "AI Completion: Show Status"
+category = "AI Completion"
+
+[[contributes.commands]]
+id = "show-output"
+title = "AI Completion: Show Output"
 category = "AI Completion"
 
 [[contributes.commands]]

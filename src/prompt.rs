@@ -48,7 +48,7 @@ pub fn build(doc: &Document, at: Position, cfg: &Config) -> Option<Prompt> {
     if !trigger_allows(rest_of_line, cfg.trigger) {
         return None;
     }
-    if in_the_middle_of_a_word(before, after) {
+    if cfg.trigger != Trigger::Always && in_the_middle_of_a_word(before, after) {
         return None;
     }
 
@@ -172,6 +172,13 @@ mod tests {
         line_end.trigger = Trigger::LineEnd;
         assert!(build(&doc("call(x)"), Position::new(0, 6), &line_end).is_none());
         assert!(build(&doc("call(x)\n"), Position::new(0, 7), &line_end).is_some());
+
+        let mut always = cfg();
+        always.trigger = Trigger::Always;
+        assert!(
+            build(&doc("let abc = d;"), Position::new(0, 5), &always).is_some(),
+            "always may complete inside a word"
+        );
     }
 
     #[test]

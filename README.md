@@ -101,6 +101,19 @@ updates cannot be signed by the same publisher).
    Ollama (`/api/tags`) or an OpenAI-compatible server (`/v1/models`).
 4. In the editor, type at the end of a line, pause, and accept with `Tab`.
 
+## Where to see what happened
+
+**AI Completion: Test Connection**, **Show Status**, **Setup Help** and
+**Show Output** write to the **AI Completion** output panel and open it. The
+first provider call, the first suggestion or an error is also written there, so
+a missing ghost text can be diagnosed without the log file.
+
+Plugin notifications are controlled by **Settings › Appearance & Behavior ›
+Notifications**. If the **Plugins** group is set to `none` (the default in some
+installations), balloons are suppressed even though the plugin sends them; the
+output panel and the status bar still update. Set the group to `balloon` or
+`sticky`, or use `groups.plugins.display = "balloon"` in `settings.toml`.
+
 `auto` FIM keeps the server-side `suffix` field. Pick `qwen` or `codellama`
 only if your server passes prompts through raw; Ollama's current OpenAI and
 native endpoints already handle `suffix` themselves.
@@ -110,7 +123,8 @@ native endpoints already handle `suffix` themselves.
 - `AI Completion: Enable / Disable` — also the status bar click.
 - `AI Completion: Test Connection`
 - `AI Completion: Copy Model Name…` — lists models and copies the name.
-- `AI Completion: Show Status`
+- `AI Completion: Show Status` — writes the effective config to the output panel.
+- `AI Completion: Show Output` — opens the AI Completion output panel.
 - `AI Completion: Setup Help`
 
 ## License
@@ -128,4 +142,9 @@ Apache-2.0. Based on the official OpenIDEA `ai-completion` plugin.
 4. В **Settings › Editor › General › Inline Completion** включите подсказки.
 5. Запустите **AI Completion: Test Connection**. В редакторе встаньте в конец
    строки и подождите; `Tab` принимает подсказку, `Esc` скрывает.
+6. Если подсказок нет, откройте **AI Completion: Show Output** — там видно,
+   дошёл ли запрос до модели и что она вернула.
+7. Всплывающие уведомления плагина включаются в
+   **Settings › Appearance & Behavior › Notifications** — группа **Plugins**
+   должна быть `balloon` или `sticky`, а не `none`.
 
