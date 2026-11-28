@@ -149,7 +149,9 @@ impl AiCompletion {
         let item = StatusItem {
             text,
             tooltip: Some(tooltip),
-            command: Some("toggle".into()),
+            // Clicking opens the menu; if the IDE has no status-item menus,
+            // show the status instead of accidentally toggling completion off.
+            command: Some("status".into()),
         };
         let toggle = if cfg.enabled {
             "Disable AI Completion"
@@ -475,7 +477,18 @@ impl Providers for AiCompletion {
 impl Plugin for AiCompletion {
     fn activate(&mut self, _ctx: &Context) -> Result<(), Error> {
         let _ = host::subscribe(EventKind::SettingsChanged);
-        self.refresh_status();
+        let cfg = self.config();
+        host::log(
+            LogLevel::Info,
+            &format!(
+                "AI Completion: active (enabled={}, backend={}, model={}, trigger={:?})",
+                cfg.enabled,
+                cfg.backend.label(),
+                cfg.model,
+                cfg.trigger
+            ),
+        );
+        self.refresh_status_with(&cfg);
         Ok(())
     }
 
@@ -504,6 +517,7 @@ impl Plugin for AiCompletion {
                 } else {
                     "AI Completion is off."
                 };
+                host::log(LogLevel::Info, &format!("AI Completion: {message}"));
                 self.cfg = Some(next.clone());
                 self.state = State::Idle;
                 self.last_error = None;
