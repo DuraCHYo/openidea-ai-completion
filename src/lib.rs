@@ -1,4 +1,4 @@
-//! AI Completion for OpenIDEA: inline suggestions from Ollama, OpenAI or any
+//! AI Code Completion for OpenIDEA: inline suggestions from Ollama, OpenAI or any
 //! OpenAI-compatible `/v1/completions` endpoint (fill-in-the-middle with
 //! `prompt` + `suffix`). The IDE cancels a request as soon as the user types on;
 //! the API key is filled in by the IDE (`{{secret:api-key}}`) and never seen here.
@@ -133,14 +133,14 @@ impl AiCompletion {
         let (text, tooltip) = if !cfg.enabled {
             (
                 "AI: off".to_owned(),
-                "AI Completion is off. Click to enable it.".to_owned(),
+                "AI Code Completion is off. Click to enable it.".to_owned(),
             )
         } else if self.state == State::Error {
             (
                 "AI: error".to_owned(),
                 self.last_error
                     .clone()
-                    .unwrap_or_else(|| "AI Completion could not reach the model.".to_owned()),
+                    .unwrap_or_else(|| "AI Code Completion could not reach the model.".to_owned()),
             )
         } else {
             (
@@ -166,9 +166,9 @@ impl AiCompletion {
             command: Some("status".into()),
         };
         let toggle = if cfg.enabled {
-            "Disable AI Completion"
+            "Disable AI Code Completion"
         } else {
-            "Enable AI Completion"
+            "Enable AI Code Completion"
         };
         let menu = vec![
             StatusMenuEntry::action(toggle, "toggle"),
@@ -194,7 +194,7 @@ impl AiCompletion {
         if had_error {
             host::notify(
                 NotificationLevel::Info,
-                "AI Completion",
+                "AI Code Completion",
                 "Suggestions are working again.",
             );
         }
@@ -212,31 +212,31 @@ impl AiCompletion {
         self.retry_after = Some(Instant::now() + Duration::from_secs(5));
 
         if changed {
-            host::log(LogLevel::Warn, &format!("AI Completion: {message}"));
+            host::log(LogLevel::Warn, &format!("AI Code Completion: {message}"));
             let actions = [
                 NotificationAction::new("Test connection", "test"),
                 NotificationAction::new("Show status", "status"),
             ];
             if host::notify_with_actions(
                 NotificationLevel::Warning,
-                "AI Completion",
+                "AI Code Completion",
                 &message,
                 &actions,
             )
             .is_err()
             {
-                host::notify(NotificationLevel::Warning, "AI Completion", &message);
+                host::notify(NotificationLevel::Warning, "AI Code Completion", &message);
             }
         } else {
-            host::log(LogLevel::Debug, &format!("AI Completion: {message}"));
+            host::log(LogLevel::Debug, &format!("AI Code Completion: {message}"));
         }
         self.refresh_status_with(cfg);
     }
 
     fn notify_output(&self, level: NotificationLevel, message: &str) {
         let actions = [NotificationAction::new("Show status", "status")];
-        if host::notify_with_actions(level, "AI Completion", message, &actions).is_err() {
-            host::notify(level, "AI Completion", message);
+        if host::notify_with_actions(level, "AI Code Completion", message, &actions).is_err() {
+            host::notify(level, "AI Code Completion", message);
         }
     }
 
@@ -382,15 +382,17 @@ impl AiCompletion {
             .iter()
             .map(|model| PickItem::new(model, model))
             .collect();
-        let Some(choice) = host::pick("AI Completion: choose a model", &items)? else {
+        let Some(choice) = host::pick("AI Code Completion: choose a model", &items)? else {
             return Ok(Some("Cancelled.".to_owned()));
         };
 
         let copied = host::copy_to_clipboard(&choice).is_ok();
         let message = if copied {
-            format!("Copied `{choice}`. Paste it into Settings › Plugins › AI Completion › Model.")
+            format!(
+                "Copied `{choice}`. Paste it into Settings › Plugins › AI Code Completion › Model."
+            )
         } else {
-            format!("Model: {choice}. Set it in Settings › Plugins › AI Completion › Model.")
+            format!("Model: {choice}. Set it in Settings › Plugins › AI Code Completion › Model.")
         };
         self.notify_output(NotificationLevel::Info, &message);
         Ok(Some(message))
@@ -436,7 +438,7 @@ impl Providers for AiCompletion {
             host::log(
                 LogLevel::Info,
                 &format!(
-                    "AI Completion: provider called for {} at {}:{}",
+                    "AI Code Completion: provider called for {} at {}:{}",
                     doc.path, at.line, at.character
                 ),
             );
@@ -454,7 +456,7 @@ impl Providers for AiCompletion {
                 host::log(
                     LogLevel::Info,
                     &format!(
-                        "AI Completion: no request for {}:{}.{} (trigger, language or skip rule)",
+                        "AI Code Completion: no request for {}:{}.{} (trigger, language or skip rule)",
                         doc.path, at.line, at.character
                     ),
                 );
@@ -495,7 +497,7 @@ impl Providers for AiCompletion {
                                 self.logged_result = true;
                                 host::log(
                                     LogLevel::Info,
-                                    "AI Completion: the model returned no suggestion",
+                                    "AI Code Completion: the model returned no suggestion",
                                 );
                             }
                             return None;
@@ -507,7 +509,7 @@ impl Providers for AiCompletion {
                             host::log(
                                 LogLevel::Info,
                                 &format!(
-                                    "AI Completion: suggestion ({} chars)",
+                                    "AI Code Completion: suggestion ({} chars)",
                                     text.chars().count()
                                 ),
                             );
@@ -524,7 +526,7 @@ impl Providers for AiCompletion {
                             self.logged_result = true;
                             host::log(
                                 LogLevel::Info,
-                                "AI Completion: the model returned no suggestion",
+                                "AI Code Completion: the model returned no suggestion",
                             );
                         }
                         None
@@ -561,7 +563,7 @@ impl Plugin for AiCompletion {
         host::log(
             LogLevel::Info,
             &format!(
-                "AI Completion: active (enabled={}, backend={}, model={}, trigger={:?})",
+                "AI Code Completion: active (enabled={}, backend={}, model={}, trigger={:?})",
                 cfg.enabled,
                 cfg.backend.label(),
                 cfg.model,
@@ -593,11 +595,11 @@ impl Plugin for AiCompletion {
                 let cfg = self.config();
                 let next = cfg.set_enabled(!cfg.enabled)?;
                 let message = if next.enabled {
-                    "AI Completion is on."
+                    "AI Code Completion is on."
                 } else {
-                    "AI Completion is off."
+                    "AI Code Completion is off."
                 };
-                host::log(LogLevel::Info, &format!("AI Completion: {message}"));
+                host::log(LogLevel::Info, &format!("AI Code Completion: {message}"));
                 self.cfg = Some(next.clone());
                 self.state = State::Idle;
                 self.last_error = None;
@@ -605,7 +607,7 @@ impl Plugin for AiCompletion {
                 self.cached = None;
                 self.retry_after = None;
                 self.refresh_status_with(&next);
-                host::notify(NotificationLevel::Info, "AI Completion", message);
+                host::notify(NotificationLevel::Info, "AI Code Completion", message);
                 Ok(Some(message.to_owned()))
             }
             "test" => {
@@ -628,12 +630,12 @@ impl Plugin for AiCompletion {
                 let cfg = self.config();
                 let message = format!(
                     "1. Open Settings › Editor › General › Inline Completion and enable it.\n\
-                     2. Open Settings › Plugins › AI Completion.\n\
+                     2. Open Settings › Plugins › AI Code Completion.\n\
                      3. Choose the backend: Ollama, OpenAI or Custom.\n\
                      4. Ollama: `ollama serve` and `ollama pull {}`.\n\
                      5. Set the endpoint and model, then apply the value to approve the host.\n\
-                     6. Use “AI Completion: Copy Model Name…” to list models.\n\
-                     7. Run “AI Completion: Test Connection”.\n\n\
+                     6. Use “AI Code Completion: Copy Model Name…” to list models.\n\
+                     7. Run “AI Code Completion: Test Connection”.\n\n\
                      Current: {} · {}\n{}",
                     cfg.model,
                     cfg.backend.label(),

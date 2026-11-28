@@ -1,11 +1,11 @@
 {
-  "AI Completion: Enable / Disable": "AI Completion: включить / выключить",
-  "AI Completion: Test Connection": "AI Completion: проверить подключение",
-  "AI Completion: Copy Model Name…": "AI Completion: скопировать имя модели…",
-  "AI Completion: Show Status": "AI Completion: показать состояние",
-  "AI Completion: Setup Help": "AI Completion: помощь с настройкой",
+  "AI Code Completion: Enable / Disable": "AI Code Completion: включить / выключить",
+  "AI Code Completion: Test Connection": "AI Code Completion: проверить подключение",
+  "AI Code Completion: Copy Model Name…": "AI Code Completion: скопировать имя модели…",
+  "AI Code Completion: Show Status": "AI Code Completion: показать состояние",
+  "AI Code Completion: Setup Help": "AI Code Completion: помощь с настройкой",
 
-  "AI Completion": "AI Completion",
+  "AI Code Completion": "AI Code Completion",
   "General": "Основные",
   "Test connection": "Проверить подключение",
   "Select model…": "Выбрать модель…",

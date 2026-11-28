@@ -1,12 +1,12 @@
-# AI Completion (OpenIDEA plugin fork)
+# AI Code Completion
 
 Inline (ghost text) completion from a local Ollama model, OpenAI, or any
-OpenAI-compatible `/v1/completions` endpoint. This is a fork of the official
+OpenAI-compatible `/v1/completions` endpoint. This plugin is based on the official
 `openidea.ai-completion` example plugin, extended into a usable tool.
 
 ## What is different from the official 0.1.0
 
-- **Settings page** under Settings › Plugins › AI Completion: backend, endpoint,
+- **Settings page** under Settings › Plugins › AI Code Completion: backend, endpoint,
   model, API (`auto`/`completions`/`chat`), trigger mode, FIM format, token/line
   limits, timeout, prefix/suffix context, language filter and skip globs.
   No more editing storage through commands.
@@ -22,13 +22,13 @@ OpenAI-compatible `/v1/completions` endpoint. This is a fork of the official
   `/v1/chat/completions`; modern OpenAI models use chat automatically.
 - **One-entry cache** keyed by prefix, suffix and model settings, so the same
   context is not sent twice.
-- **Ollama model picker**: “AI Completion: Copy Model Name…” lists
+- **Ollama model picker**: “AI Code Completion: Copy Model Name…” lists
   `ollama list` results or `/v1/models` from an OpenAI-compatible server and
   copies the chosen name for the settings page.
 - **Separate API keys** for OpenAI (`api-key`) and custom hosts
   (`custom-api-key`); the OpenAI key is never sent to another host.
 - **Suffix-echo fix**: Ollama sometimes returns `a + b\n}` for a document that
-  already has `}` after the caret. The fork strips the echoed suffix instead of
+  already has `}` after the caret. The plugin strips the echoed suffix instead of
   duplicating the closing brace.
 - **Safer defaults**: `.env`, keys, certificates, `node_modules`, `dist`,
   `target`, `vendor` and minified files are never sent to a model.
@@ -81,14 +81,14 @@ The publisher id must be `depishev`, matching the plugin id
 `depishev.ai-completion`.
 
 A signed package is built in the repository root as
-`depishev.ai-completion-0.2.0.oiplugin`. The signing key is `depishev.key`
+`depishev.ai-completion-0.3.0.oiplugin`. The signing key is `depishev.key`
 (ignored by git — keep it secret and back it up; losing it means future
 updates cannot be signed by the same publisher).
 
 ## Configure
 
 1. Open **Settings › Editor › General › Inline Completion** and enable it.
-2. Open **Settings › Plugins › AI Completion**:
+2. Open **Settings › Plugins › AI Code Completion**:
    - Backend: Ollama / OpenAI / Custom.
    - Endpoint: empty for the default (`http://localhost:11434` or
      `https://api.openai.com`); enter a URL for a custom server.
@@ -96,14 +96,14 @@ updates cannot be signed by the same publisher).
      `gpt-3.5-turbo-instruct`).
    - API: `auto` (recommended), `completions` or `chat`.
    - For Ollama: `ollama serve` and `ollama pull qwen2.5-coder:1.5b`.
-3. Run **AI Completion: Test Connection** from Find Action or the status bar
-   menu. **AI Completion: Copy Model Name…** lists the models reported by
+3. Run **AI Code Completion: Test Connection** from Find Action or the status bar
+   menu. **AI Code Completion: Copy Model Name…** lists the models reported by
    Ollama (`/api/tags`) or an OpenAI-compatible server (`/v1/models`).
 4. In the editor, type at the end of a line, pause, and accept with `Tab`.
 
 ## Notifications
 
-**AI Completion: Test Connection**, **Show Status**, **Setup Help** and errors
+**AI Code Completion: Test Connection**, **Show Status**, **Setup Help** and errors
 are shown as IDE notifications. The status bar tooltip also keeps the last test
 result. Per-call details (provider call, HTTP status, raw response, errors) stay
 in the plugin log (`Help › Show Log in Finder`).
@@ -120,11 +120,11 @@ native endpoints already handle `suffix` themselves.
 
 ## Commands
 
-- `AI Completion: Enable / Disable` — also the status bar click.
-- `AI Completion: Test Connection`
-- `AI Completion: Copy Model Name…` — lists models and copies the name.
-- `AI Completion: Show Status` — shows the effective configuration.
-- `AI Completion: Setup Help`
+- `AI Code Completion: Enable / Disable` — also the status bar click.
+- `AI Code Completion: Test Connection`
+- `AI Code Completion: Copy Model Name…` — lists models and copies the name.
+- `AI Code Completion: Show Status` — shows the effective configuration.
+- `AI Code Completion: Setup Help`
 
 ## License
 
@@ -133,16 +133,16 @@ Apache-2.0. Based on the official OpenIDEA `ai-completion` plugin.
 ## Кратко по-русски
 
 1. Запустите OpenIDEA, откройте **Settings › Plugins** и нажмите **Reload**.
-   Появится **AI Completion (fork)**; выдайте права.
+   Появится **AI Code Completion**; выдайте права.
 2. Отключите официальный **AI Completion**, чтобы не было двух провайдеров.
-3. В **Settings › Plugins › AI Completion** выберите backend `ollama`,
+3. В **Settings › Plugins › AI Code Completion** выберите backend `ollama`,
    endpoint и model можно оставить пустыми — подставятся
    `http://localhost:11434` и `qwen2.5-coder:1.5b`.
 4. В **Settings › Editor › General › Inline Completion** включите подсказки.
-5. Запустите **AI Completion: Test Connection**. В редакторе встаньте в конец
+5. Запустите **AI Code Completion: Test Connection**. В редакторе встаньте в конец
    строки и подождите; `Tab` принимает подсказку, `Esc` скрывает.
 6. Если подсказок нет, проверьте уведомление и tooltip статус-бара, а подробности
-   запроса смотрите в `Help › Show Log in Finder` по строкам `AI Completion`.
+   запроса смотрите в `Help › Show Log in Finder` по строкам `AI Code Completion`.
 7. Всплывающие уведомления плагина включаются в
    **Settings › Appearance & Behavior › Notifications** — группа **Plugins**
    должна быть `balloon` или `sticky`, а не `none`.

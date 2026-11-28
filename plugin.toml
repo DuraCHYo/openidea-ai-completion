@@ -1,10 +1,11 @@
 id = "depishev.ai-completion"
-name = "AI Completion (fork)"
-version = "0.2.0"
+name = "AI Code Completion"
+version = "0.3.0"
 description = "Inline code suggestions (ghost text) from Ollama or any OpenAI-compatible endpoint, with a settings page, status bar, chat fallback, model picker and actionable errors."
 authors = ["depishev"]
 license = "Apache-2.0"
-change-notes = "0.2.0 — settings page, status bar, actionable errors, custom endpoints, chat-completions fallback, response cache, model picker, language filter."
+icon = "icon.svg"
+change-notes = "0.3.0 — first public release: settings page, status bar, notifications, custom endpoints, chat fallback, response cache, model picker, language filter and safer skip rules."
 categories = ["ai"]
 engines.openidea = "^1.18"
 wasm = "dist/plugin.wasm"
@@ -17,7 +18,7 @@ required = ["events", "storage"]
 optional = ["net:localhost", "net:api.openai.com", "net:setting:endpoint", "net.http:setting:endpoint", "secrets", "clipboard"]
 
 [contributes.settings]
-title = "AI Completion"
+title = "AI Code Completion"
 
 [[contributes.settings.pages]]
 id = "general"
@@ -48,40 +49,40 @@ description = "Sent only to the endpoint configured in Settings."
 
 [[contributes.commands]]
 id = "toggle"
-title = "AI Completion: Enable / Disable"
-category = "AI Completion"
+title = "AI Code Completion: Enable / Disable"
+category = "AI Code Completion"
 
 [[contributes.commands]]
 id = "test"
-title = "AI Completion: Test Connection"
-category = "AI Completion"
+title = "AI Code Completion: Test Connection"
+category = "AI Code Completion"
 
 [[contributes.commands]]
 id = "select-model"
-title = "AI Completion: Copy Model Name…"
-category = "AI Completion"
+title = "AI Code Completion: Copy Model Name…"
+category = "AI Code Completion"
 
 [[contributes.commands]]
 id = "status"
-title = "AI Completion: Show Status"
-category = "AI Completion"
+title = "AI Code Completion: Show Status"
+category = "AI Code Completion"
 
 [[contributes.commands]]
 id = "setup"
-title = "AI Completion: Setup Help"
-category = "AI Completion"
+title = "AI Code Completion: Setup Help"
+category = "AI Code Completion"
 
 [[contributes.menus]]
 menu = "editor.context"
 command = "toggle"
-submenu = "AI Completion"
+submenu = "AI Code Completion"
 
 [[contributes.menus]]
 menu = "editor.context"
 command = "test"
-submenu = "AI Completion"
+submenu = "AI Code Completion"
 
 [[contributes.menus]]
 menu = "editor.context"
 command = "select-model"
-submenu = "AI Completion"
+submenu = "AI Code Completion"

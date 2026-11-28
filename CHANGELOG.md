@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.0
+
+- Renamed to **AI Code Completion** for the public marketplace.
+- First public signed release.
+- `trigger = always` now also completes inside a word.
+- The status bar tooltip keeps the last Test Connection result.
+- Results and errors are shown as IDE notifications; the separate output panel
+  was removed.
+
 ## 0.2.0
 
 - Settings page: backend, endpoint, model, API mode, trigger, FIM format,
