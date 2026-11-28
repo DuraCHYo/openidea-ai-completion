@@ -1,0 +1,63 @@
+id = "depishev.ai-completion"
+name = "AI Completion (fork)"
+version = "0.2.0"
+description = "Inline code suggestions (ghost text) from Ollama or any OpenAI-compatible endpoint, with a settings page, status bar and actionable errors."
+authors = ["depishev"]
+license = "Apache-2.0"
+change-notes = "0.2.0 — settings page, status bar, actionable errors, custom OpenAI-compatible endpoints, fill-in-the-middle formats, suffix-echo fix."
+categories = ["ai"]
+engines.openidea = "^1.18"
+wasm = "dist/plugin.wasm"
+activation = ["on-event:settings-changed"]
+
+[capabilities]
+required = ["events", "storage"]
+# The default endpoints are covered by the first two grants. Any other endpoint
+# is approved by the user when the `endpoint` setting is applied in Settings.
+optional = ["net:localhost", "net:api.openai.com", "net:setting:endpoint", "net.http:setting:endpoint", "secrets"]
+
+[contributes.settings]
+title = "AI Completion"
+
+[[contributes.settings.pages]]
+id = "general"
+title = "General"
+schema = "settings.schema.json"
+
+[[contributes.settings.pages.actions]]
+title = "Test connection"
+command = "test"
+
+[[contributes.providers]]
+kinds = ["inline-completion"]
+languages = ["*"]
+
+[[contributes.secrets]]
+name = "api-key"
+label = "OpenAI API key"
+description = "Used only with the OpenAI backend at api.openai.com."
+
+[[contributes.secrets]]
+name = "custom-api-key"
+label = "Custom endpoint API key"
+description = "Sent only to the endpoint configured in Settings."
+
+[[contributes.commands]]
+id = "toggle"
+title = "AI Completion: Enable / Disable"
+category = "AI Completion"
+
+[[contributes.commands]]
+id = "test"
+title = "AI Completion: Test Connection"
+category = "AI Completion"
+
+[[contributes.commands]]
+id = "status"
+title = "AI Completion: Show Status"
+category = "AI Completion"
+
+[[contributes.commands]]
+id = "setup"
+title = "AI Completion: Setup Help"
+category = "AI Completion"

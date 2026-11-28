@@ -1,0 +1,85 @@
+# AI Completion (OpenIDEA plugin fork)
+
+Inline (ghost text) completion from a local Ollama model, OpenAI, or any
+OpenAI-compatible `/v1/completions` endpoint. This is a fork of the official
+`openidea.ai-completion` example plugin, extended into a usable tool.
+
+## What is different from the official 0.1.0
+
+- **Settings page** under Settings › Plugins › AI Completion: backend, endpoint,
+  model, trigger mode, FIM format, token/line limits, timeout and skip globs.
+  No more editing storage through commands.
+- **Status bar item** with the current model, an error state, and a menu
+  (enable/disable, test connection, show status).
+- **Actionable errors** instead of silent log lines: Ollama not running,
+  model missing (`ollama pull …`), denied network grant, 401/429, timeout.
+  Notifications are sent once per error kind, not on every keystroke.
+- **Custom endpoints** through `net:setting:endpoint`: LM Studio, llama.cpp,
+  vLLM, OpenRouter, a corporate gateway. The IDE asks the user to approve the
+  host when the endpoint setting is applied.
+- **Separate API keys** for OpenAI (`api-key`) and custom hosts
+  (`custom-api-key`); the OpenAI key is never sent to another host.
+- **Suffix-echo fix**: Ollama sometimes returns `a + b\n}` for a document that
+  already has `}` after the caret. The fork strips the echoed suffix instead of
+  duplicating the closing brace.
+- **Safer defaults**: `.env`, keys, certificates, `node_modules`, `dist`,
+  `target`, `vendor` and minified files are never sent to a model.
+- **Prompt safety**: no requests in the middle of a word; configurable trigger
+  (`line-end`, `before-punctuation`, `always`); configurable FIM templates for
+  servers that pass prompts through raw.
+
+## Build
+
+```sh
+rustup target add wasm32-wasip2
+cargo test
+cargo build --release --target wasm32-wasip2
+cp target/wasm32-wasip2/release/depishev_openidea_ai_completion.wasm dist/plugin.wasm
+```
+
+The SDK is pinned to OpenIDEA `v0.1.55` (plugin API 1.18) in `Cargo.toml`.
+
+## Install for development
+
+The plugin is linked, not installed from the marketplace. Either:
+
+- run `openidea-plugin link /path/to/openidea-ai-completion`, or
+- add the folder to `links.json` in the IDE's plugins directory:
+
+```json
+{
+  "paths": ["/Users/depishev/Documents/pet-repositories/openidea-ai-completion"]
+}
+```
+
+Then open **Settings › Plugins** and press **Reload**. Approve the requested
+capabilities (`events`, `storage`, and the network hosts you use).
+
+## Configure
+
+1. Open **Settings › Editor › General › Inline Completion** and enable it.
+2. Open **Settings › Plugins › AI Completion**:
+   - Backend: Ollama / OpenAI / Custom.
+   - Endpoint: empty for the default (`http://localhost:11434` or
+     `https://api.openai.com`); enter a URL for a custom server.
+   - Model: empty for the backend default (`qwen2.5-coder:1.5b` or
+     `gpt-3.5-turbo-instruct`).
+   - For Ollama: `ollama serve` and `ollama pull qwen2.5-coder:1.5b`.
+3. Run **AI Completion: Test Connection** from Find Action or the status bar
+   menu.
+4. In the editor, type at the end of a line, pause, and accept with `Tab`.
+
+`auto` FIM keeps the server-side `suffix` field. Pick `qwen` or `codellama`
+only if your server passes prompts through raw; Ollama's current OpenAI and
+native endpoints already handle `suffix` themselves.
+
+## Commands
+
+- `AI Completion: Enable / Disable` — also the status bar click.
+- `AI Completion: Test Connection`
+- `AI Completion: Show Status`
+- `AI Completion: Setup Help`
+
+## License
+
+Apache-2.0. Based on the official OpenIDEA `ai-completion` plugin.

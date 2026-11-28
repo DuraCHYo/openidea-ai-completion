@@ -1,0 +1,291 @@
+//! Configuration read from the plugin's settings page, with `enabled` kept in
+//! plugin storage so the status bar can toggle it without a settings round-trip.
+
+use openidea_plugin::host::{self, storage};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Backend {
+    Ollama,
+    OpenAi,
+    Custom,
+}
+
+impl Backend {
+    pub fn parse(value: &str) -> Self {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "openai" | "open-ai" => Self::OpenAi,
+            "custom" => Self::Custom,
+            _ => Self::Ollama,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Ollama => "Ollama",
+            Self::OpenAi => "OpenAI",
+            Self::Custom => "Custom",
+        }
+    }
+
+    pub fn default_endpoint(self) -> &'static str {
+        match self {
+            Self::Ollama => "http://localhost:11434",
+            Self::OpenAi => "https://api.openai.com",
+            // A custom backend must name its endpoint.
+            Self::Custom => "",
+        }
+    }
+
+    pub fn default_model(self) -> &'static str {
+        match self {
+            Self::Ollama => "qwen2.5-coder:1.5b",
+            Self::OpenAi => "gpt-3.5-turbo-instruct",
+            Self::Custom => "",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Trigger {
+    LineEnd,
+    BeforePunctuation,
+    Always,
+}
+
+impl Trigger {
+    pub fn parse(value: &str) -> Self {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "line-end" | "line_end" | "end" => Self::LineEnd,
+            "always" | "anywhere" => Self::Always,
+            _ => Self::BeforePunctuation,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fim {
+    Auto,
+    None,
+    Qwen,
+    CodeLlama,
+}
+
+impl Fim {
+    pub fn parse(value: &str) -> Self {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "none" | "off" => Self::None,
+            "qwen" => Self::Qwen,
+            "codellama" | "code-llama" => Self::CodeLlama,
+            _ => Self::Auto,
+        }
+    }
+
+    /// The format actually used for `model`, resolving `Auto`. `Auto` keeps
+    /// the server-side `suffix` field: both Ollama and OpenAI-compatible APIs
+    /// understand it, while explicit FIM tokens only work on servers that pass
+    /// the prompt through without a chat template.
+    pub fn resolve(self, _model: &str) -> Self {
+        match self {
+            Self::Auto => Self::None,
+            other => other,
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Config {
+    pub enabled: bool,
+    pub backend: Backend,
+    pub endpoint: String,
+    pub model: String,
+    pub trigger: Trigger,
+    pub fim: Fim,
+    pub max_tokens: u32,
+    pub max_lines: u32,
+    pub timeout_ms: u32,
+    pub skip_globs: Vec<String>,
+}
+
+pub const DEFAULT_SKIP_GLOBS: &[&str] = &[
+    ".env",
+    ".env.*",
+    "*.pem",
+    "*.key",
+    "*.p12",
+    "*.pfx",
+    "id_rsa*",
+    "*.min.js",
+    "*.min.css",
+    "*.map",
+    "**/node_modules/**",
+    "**/.git/**",
+    "**/dist/**",
+    "**/build/**",
+    "**/target/**",
+    "**/vendor/**",
+];
+
+impl Config {
+    pub fn load() -> Self {
+        let enabled = storage::get("enabled").ok().flatten().as_deref() != Some("false");
+        let backend = Backend::parse(&string_setting("backend", "ollama"));
+
+        let endpoint = string_setting("endpoint", "");
+        let endpoint = if endpoint.trim().is_empty() {
+            backend.default_endpoint().to_owned()
+        } else {
+            endpoint.trim().trim_end_matches('/').to_owned()
+        };
+
+        let model = string_setting("model", "");
+        let model = if model.trim().is_empty() {
+            backend.default_model().to_owned()
+        } else {
+            model.trim().to_owned()
+        };
+
+        Self {
+            enabled,
+            backend,
+            endpoint,
+            model,
+            trigger: Trigger::parse(&string_setting("trigger", "before-punctuation")),
+            fim: Fim::parse(&string_setting("fim", "auto")),
+            max_tokens: int_setting("maxTokens", 64, 8, 512),
+            max_lines: int_setting("maxLines", 2, 0, 32),
+            timeout_ms: int_setting("timeoutMs", 4_000, 500, 60_000),
+            skip_globs: skip_globs_setting(),
+        }
+    }
+
+    pub fn set_enabled(&self, enabled: bool) -> Result<Self, openidea_plugin::Error> {
+        storage::set("enabled", if enabled { "true" } else { "false" })?;
+        let mut next = self.clone();
+        next.enabled = enabled;
+        Ok(next)
+    }
+
+    pub fn host(&self) -> String {
+        host_of(&self.endpoint)
+    }
+}
+
+fn string_setting(key: &str, default: &str) -> String {
+    host::setting_string(key).unwrap_or_else(|| default.to_owned())
+}
+
+fn int_setting(key: &str, default: u32, min: u32, max: u32) -> u32 {
+    host::setting_number(key)
+        .map(|n| n.round() as u32)
+        .unwrap_or(default)
+        .clamp(min, max)
+}
+
+fn skip_globs_setting() -> Vec<String> {
+    if let Some(json) = host::setting("skipGlobs")
+        && let Ok(globs) = serde_json::from_str::<Vec<String>>(&json)
+    {
+        return globs;
+    }
+    DEFAULT_SKIP_GLOBS.iter().map(|s| (*s).to_owned()).collect()
+}
+
+/// `scheme://host[:port]/path` → `host[:port]`.
+pub fn host_of(endpoint: &str) -> String {
+    let rest = endpoint
+        .split_once("://")
+        .map_or(endpoint, |(_, rest)| rest);
+    rest.split(['/', '?', '#'])
+        .next()
+        .unwrap_or(rest)
+        .to_owned()
+}
+
+/// Whether a file should never be sent to a model.
+pub fn should_skip(path: &str, globs: &[String]) -> bool {
+    let path = path.replace('\\', "/");
+    let name = path.rsplit('/').next().unwrap_or(&path);
+    globs.iter().any(|pattern| {
+        let pattern = pattern.trim();
+        if pattern.is_empty() {
+            return false;
+        }
+        if pattern.contains('/') {
+            glob_match(pattern, &path)
+        } else {
+            glob_match(pattern, name)
+        }
+    })
+}
+
+/// Small wildcard matcher: `*` and `?` stay within one path segment, `**`
+/// crosses segments. Enough for the skip list and has no dependencies.
+fn glob_match(pattern: &str, text: &str) -> bool {
+    wildcard(pattern.as_bytes(), text.as_bytes())
+}
+
+fn wildcard(pattern: &[u8], text: &[u8]) -> bool {
+    if pattern.is_empty() {
+        return text.is_empty();
+    }
+    if let Some(rest) = pattern.strip_prefix(b"**") {
+        if wildcard(rest, text) {
+            return true;
+        }
+        return !text.is_empty() && wildcard(pattern, &text[1..]);
+    }
+    match pattern[0] {
+        b'*' => {
+            if wildcard(&pattern[1..], text) {
+                return true;
+            }
+            !text.is_empty() && text[0] != b'/' && wildcard(pattern, &text[1..])
+        }
+        b'?' => !text.is_empty() && text[0] != b'/' && wildcard(&pattern[1..], &text[1..]),
+        byte => !text.is_empty() && text[0] == byte && wildcard(&pattern[1..], &text[1..]),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn defaults_follow_the_backend() {
+        assert_eq!(Backend::Ollama.default_endpoint(), "http://localhost:11434");
+        assert_eq!(Backend::OpenAi.default_endpoint(), "https://api.openai.com");
+        assert_eq!(Backend::parse("CUSTOM"), Backend::Custom);
+        assert_eq!(Backend::parse("anything else"), Backend::Ollama);
+    }
+
+    #[test]
+    fn host_is_extracted_from_a_url() {
+        assert_eq!(host_of("http://localhost:11434"), "localhost:11434");
+        assert_eq!(host_of("https://api.openai.com/v1"), "api.openai.com");
+        assert_eq!(
+            host_of("https://api.openai.com:443?x=1"),
+            "api.openai.com:443"
+        );
+    }
+
+    #[test]
+    fn skip_globs_match_names_and_paths() {
+        let globs: Vec<String> = DEFAULT_SKIP_GLOBS.iter().map(|s| (*s).to_owned()).collect();
+        assert!(should_skip("/p/.env", &globs));
+        assert!(should_skip("/p/certs/server.pem", &globs));
+        assert!(should_skip("/p/node_modules/lib/a.js", &globs));
+        assert!(should_skip("C:\\p\\target\\debug\\a.rs", &globs));
+        assert!(!should_skip("/p/src/main.rs", &globs));
+        assert!(
+            !should_skip("/p/src/environment.rs", &globs),
+            "a name is not a suffix"
+        );
+    }
+
+    #[test]
+    fn fim_resolves_from_the_model_name() {
+        assert_eq!(Fim::Auto.resolve("qwen2.5-coder:1.5b"), Fim::None);
+        assert_eq!(Fim::Qwen.resolve("gpt-3.5-turbo-instruct"), Fim::Qwen);
+        assert_eq!(Fim::None.resolve("qwen2.5-coder:1.5b"), Fim::None);
+    }
+}

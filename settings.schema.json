@@ -1,0 +1,79 @@
+{
+  "properties": {
+    "backend": {
+      "type": "string",
+      "title": "Backend",
+      "description": "Ollama uses a local server. OpenAI uses api.openai.com. Custom talks to any OpenAI-compatible /v1/completions endpoint.",
+      "enum": ["ollama", "openai", "custom"],
+      "default": "ollama"
+    },
+    "endpoint": {
+      "type": "string",
+      "title": "Endpoint",
+      "description": "Base URL, without /v1. Leave empty for the backend default: http://localhost:11434 for Ollama, https://api.openai.com for OpenAI. A custom host is approved when you apply this value.",
+      "default": ""
+    },
+    "model": {
+      "type": "string",
+      "title": "Model",
+      "description": "Leave empty for the backend default (qwen2.5-coder:1.5b for Ollama, gpt-3.5-turbo-instruct for OpenAI). For Ollama, see `ollama list`.",
+      "default": ""
+    },
+    "trigger": {
+      "type": "string",
+      "title": "When to suggest",
+      "description": "line-end: only at the end of a line. before-punctuation: also before a closing bracket or punctuation. always: anywhere outside the middle of a word.",
+      "enum": ["line-end", "before-punctuation", "always"],
+      "default": "before-punctuation"
+    },
+    "fim": {
+      "type": "string",
+      "title": "Fill-in-the-middle format",
+      "description": "auto keeps the server-side suffix field, which works with Ollama and OpenAI-compatible APIs. none does the same explicitly. qwen and codellama embed the model's FIM tokens in the prompt; use them only with a server that passes prompts through raw.",
+      "enum": ["auto", "none", "qwen", "codellama"],
+      "default": "auto"
+    },
+    "maxTokens": {
+      "type": "integer",
+      "title": "Max tokens",
+      "description": "Upper bound for one suggestion.",
+      "default": 64
+    },
+    "maxLines": {
+      "type": "integer",
+      "title": "Max lines",
+      "description": "Truncate longer suggestions to this many lines. 0 disables the limit.",
+      "default": 2
+    },
+    "timeoutMs": {
+      "type": "integer",
+      "title": "Timeout (ms)",
+      "description": "How long to wait for the model. Inline suggestions should stay short.",
+      "default": 4000
+    },
+    "skipGlobs": {
+      "type": "array",
+      "title": "Skip these files",
+      "description": "Globs matched against the file name, or against the full path when the pattern contains a slash. Secrets and generated files are skipped by default.",
+      "items": { "type": "string" },
+      "default": [
+        ".env",
+        ".env.*",
+        "*.pem",
+        "*.key",
+        "*.p12",
+        "*.pfx",
+        "id_rsa*",
+        "*.min.js",
+        "*.min.css",
+        "*.map",
+        "**/node_modules/**",
+        "**/.git/**",
+        "**/dist/**",
+        "**/build/**",
+        "**/target/**",
+        "**/vendor/**"
+      ]
+    }
+  }
+}
