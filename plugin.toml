@@ -70,3 +70,18 @@ category = "AI Completion"
 id = "setup"
 title = "AI Completion: Setup Help"
 category = "AI Completion"
+
+[[contributes.menus]]
+menu = "editor.context"
+command = "toggle"
+submenu = "AI Completion"
+
+[[contributes.menus]]
+menu = "editor.context"
+command = "test"
+submenu = "AI Completion"
+
+[[contributes.menus]]
+menu = "editor.context"
+command = "select-model"
+submenu = "AI Completion"

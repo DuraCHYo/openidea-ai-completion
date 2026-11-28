@@ -163,6 +163,7 @@ impl AiCompletion {
             StatusMenuEntry::Separator,
             StatusMenuEntry::Header(format!("{} · {}", cfg.backend.label(), cfg.model)),
             StatusMenuEntry::action("Show status", "status"),
+            StatusMenuEntry::action("Setup help", "setup"),
         ];
         if host::set_status_item_menu(STATUS_ID, &item, &menu).is_err() {
             host::set_status_item(STATUS_ID, &item);
