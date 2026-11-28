@@ -27,19 +27,6 @@ use errors::{Failure, FailureKind};
 use prompt::Prompt;
 
 const STATUS_ID: &str = "depishev.ai-completion.status";
-const OUTPUT_CHANNEL: &str = "ai-completion";
-
-fn output_clear() {
-    let _ = host::output_clear(OUTPUT_CHANNEL);
-}
-
-fn output_line(text: &str) {
-    let _ = host::output_append(OUTPUT_CHANNEL, &format!("{text}\n"));
-}
-
-fn output_reveal() {
-    let _ = host::output_reveal(OUTPUT_CHANNEL);
-}
 
 #[derive(Default, Clone, Copy, PartialEq, Eq)]
 enum State {
@@ -190,7 +177,6 @@ impl AiCompletion {
             StatusMenuEntry::Separator,
             StatusMenuEntry::Header(format!("{} · {}", cfg.backend.label(), cfg.model)),
             StatusMenuEntry::action("Show status", "status"),
-            StatusMenuEntry::action("Show output", "show-output"),
             StatusMenuEntry::action("Setup help", "setup"),
         ];
         // Set the text first, then attach the menu. Some hosts update only the
@@ -227,10 +213,9 @@ impl AiCompletion {
 
         if changed {
             host::log(LogLevel::Warn, &format!("AI Completion: {message}"));
-            output_line(&format!("ERROR: {message}"));
             let actions = [
-                NotificationAction::new("Show output", "show-output"),
                 NotificationAction::new("Test connection", "test"),
+                NotificationAction::new("Show status", "status"),
             ];
             if host::notify_with_actions(
                 NotificationLevel::Warning,
@@ -249,7 +234,7 @@ impl AiCompletion {
     }
 
     fn notify_output(&self, level: NotificationLevel, message: &str) {
-        let actions = [NotificationAction::new("Show output", "show-output")];
+        let actions = [NotificationAction::new("Show status", "status")];
         if host::notify_with_actions(level, "AI Completion", message, &actions).is_err() {
             host::notify(level, "AI Completion", message);
         }
@@ -257,32 +242,21 @@ impl AiCompletion {
 
     fn test_connection(&mut self, cfg: &Config) -> Result<String, Error> {
         let prompt = backend::test_prompt();
-        output_clear();
-        output_line("AI Completion — Test connection");
-        output_line(&format!("Backend: {}", cfg.backend.label()));
-        output_line(&format!("Endpoint: {}", cfg.endpoint));
-        output_line(&format!("Model: {}", cfg.model));
-        output_line(&format!("API: {}", cfg.api.as_str()));
-        output_line(&format!("Timeout: {} ms", cfg.timeout_ms));
-        output_line("");
-
         let (kind, result) = match send(cfg, &prompt) {
             Ok(result) => result,
             Err(failure) => {
                 let message = failure.hint(cfg);
                 self.report(failure, cfg);
-                output_reveal();
+                self.last_test = Some(message.clone());
+                self.refresh_status_with(cfg);
                 return Ok(message);
             }
         };
 
-        let message = match result {
+        let (message, announce) = match result {
             Ok(response) if response.status == 200 => {
-                output_line(&format!("HTTP 200 ({kind:?})"));
                 match backend::suggestion(&response.text(), kind) {
                     Ok(Some(raw)) => {
-                        let short: String = raw.chars().take(500).collect();
-                        output_line(&format!("Raw response: {short}"));
                         let text = postprocess::clean(
                             &raw,
                             &prompt.document_suffix,
@@ -292,25 +266,31 @@ impl AiCompletion {
                         .unwrap_or_default();
                         self.success(cfg);
                         if text.is_empty() {
-                            output_line("Cleaned suggestion: <empty>");
-                            "Connected. The model returned no usable text.".to_owned()
+                            (
+                                "Connected. The model returned no usable text.".to_owned(),
+                                true,
+                            )
                         } else {
-                            output_line(&format!("Suggestion: {text}"));
-                            format!(
-                                "Connected. Suggestion: {}",
-                                text.lines().next().unwrap_or("")
+                            (
+                                format!(
+                                    "Connected. Suggestion: {}",
+                                    text.lines().next().unwrap_or("")
+                                ),
+                                true,
                             )
                         }
                     }
                     Ok(None) => {
-                        output_line("The model returned no suggestion.");
                         self.success(cfg);
-                        "Connected. The model returned no suggestion.".to_owned()
+                        (
+                            "Connected. The model returned no suggestion.".to_owned(),
+                            true,
+                        )
                     }
                     Err(failure) => {
                         let message = failure.hint(cfg);
                         self.report(failure, cfg);
-                        message
+                        (message, false)
                     }
                 }
             }
@@ -318,25 +298,23 @@ impl AiCompletion {
                 let failure = Failure::from_response(&response, cfg);
                 let message = failure.hint(cfg);
                 self.report(failure, cfg);
-                message
+                (message, false)
             }
-            Err(Error::Cancelled) => {
-                output_line("Cancelled.");
-                "Test cancelled.".to_owned()
-            }
+            Err(Error::Cancelled) => ("Test cancelled.".to_owned(), false),
             Err(error) => {
                 let failure = Failure::from_error(error, cfg)
                     .unwrap_or_else(|| Failure::invalid("The request was cancelled."));
                 let message = failure.hint(cfg);
                 self.report(failure, cfg);
-                message
+                (message, false)
             }
         };
 
-        output_reveal();
         self.last_test = Some(message.clone());
         self.refresh_status_with(cfg);
-        self.notify_output(NotificationLevel::Info, &message);
+        if announce {
+            self.notify_output(NotificationLevel::Info, &message);
+        }
         Ok(message)
     }
 
@@ -382,7 +360,6 @@ impl AiCompletion {
             Err(failure) => {
                 let message = failure.hint(cfg);
                 self.report(failure, cfg);
-                output_reveal();
                 return Ok(Some(message));
             }
         };
@@ -397,23 +374,18 @@ impl AiCompletion {
                 cfg.backend.label(),
                 cfg.endpoint
             );
-            output_line(&message);
-            output_reveal();
             self.notify_output(NotificationLevel::Info, &message);
             return Ok(Some(message));
         }
 
-        output_line(&format!("models: {}", models.join(", ")));
         let items: Vec<PickItem> = models
             .iter()
             .map(|model| PickItem::new(model, model))
             .collect();
         let Some(choice) = host::pick("AI Completion: choose a model", &items)? else {
-            output_line("model selection cancelled");
             return Ok(Some("Cancelled.".to_owned()));
         };
 
-        output_line(&format!("selected model: {choice}"));
         let copied = host::copy_to_clipboard(&choice).is_ok();
         let message = if copied {
             format!("Copied `{choice}`. Paste it into Settings › Plugins › AI Completion › Model.")
@@ -468,10 +440,6 @@ impl Providers for AiCompletion {
                     doc.path, at.line, at.character
                 ),
             );
-            output_line(&format!(
-                "provider called: {}:{}:{}",
-                doc.path, at.line, at.character
-            ));
         }
         let cfg = self.config();
         if !cfg.enabled {
@@ -490,10 +458,6 @@ impl Providers for AiCompletion {
                         doc.path, at.line, at.character
                     ),
                 );
-                output_line(&format!(
-                    "no request for {}:{}.{} (trigger, language or skip rule)",
-                    doc.path, at.line, at.character
-                ));
             }
             return None;
         };
@@ -533,7 +497,6 @@ impl Providers for AiCompletion {
                                     LogLevel::Info,
                                     "AI Completion: the model returned no suggestion",
                                 );
-                                output_line("the model returned no suggestion");
                             }
                             return None;
                         };
@@ -548,11 +511,6 @@ impl Providers for AiCompletion {
                                     text.chars().count()
                                 ),
                             );
-                            output_line(&format!(
-                                "suggestion ({} chars): {}",
-                                text.chars().count(),
-                                text.lines().next().unwrap_or("")
-                            ));
                         }
                         Some(InlineSuggestion {
                             insert_text: text,
@@ -568,7 +526,6 @@ impl Providers for AiCompletion {
                                 LogLevel::Info,
                                 "AI Completion: the model returned no suggestion",
                             );
-                            output_line("the model returned no suggestion");
                         }
                         None
                     }
@@ -611,13 +568,6 @@ impl Plugin for AiCompletion {
                 cfg.trigger
             ),
         );
-        output_line(&format!(
-            "active: enabled={} backend={} model={} endpoint={}",
-            cfg.enabled,
-            cfg.backend.label(),
-            cfg.model,
-            cfg.endpoint
-        ));
         self.refresh_status_with(&cfg);
         Ok(())
     }
@@ -648,7 +598,6 @@ impl Plugin for AiCompletion {
                     "AI Completion is off."
                 };
                 host::log(LogLevel::Info, &format!("AI Completion: {message}"));
-                output_line(message);
                 self.cfg = Some(next.clone());
                 self.state = State::Idle;
                 self.last_error = None;
@@ -672,18 +621,8 @@ impl Plugin for AiCompletion {
             "status" => {
                 let cfg = self.config();
                 let message = self.status_text(&cfg);
-                output_clear();
-                output_line(&message);
-                output_reveal();
-                self.notify_output(
-                    NotificationLevel::Info,
-                    "Status written to the AI Completion output.",
-                );
+                self.notify_output(NotificationLevel::Info, &message);
                 Ok(Some(message))
-            }
-            "show-output" => {
-                output_reveal();
-                Ok(Some("AI Completion output opened.".to_owned()))
             }
             "setup" => {
                 let cfg = self.config();
@@ -701,13 +640,7 @@ impl Plugin for AiCompletion {
                     cfg.model,
                     cfg.endpoint
                 );
-                output_clear();
-                output_line(&message);
-                output_reveal();
-                self.notify_output(
-                    NotificationLevel::Info,
-                    "Setup help written to the AI Completion output.",
-                );
+                self.notify_output(NotificationLevel::Info, &message);
                 Ok(Some(message))
             }
             _ => Err(Error::NotFound(format!("command {id}"))),
@@ -1016,7 +949,7 @@ mod tests {
     }
 
     #[test]
-    fn test_connection_writes_a_visible_output_report() {
+    fn test_connection_notifies_with_the_result() {
         let host = host(&["events", "net:localhost"]);
         host.on_fetch(|_| {
             Ok(HttpResponse {
@@ -1029,10 +962,19 @@ mod tests {
         plugin
             .run_command("test", &host.invocation(), None)
             .unwrap();
-        let output = &host.output()[OUTPUT_CHANNEL];
-        assert!(output.contains("Test connection"));
-        assert!(output.contains("HTTP 200"));
-        assert!(output.contains("Suggestion: x"));
+        assert!(
+            host.notifications_with_actions()
+                .iter()
+                .any(|n| n.notification.body.contains("Connected. Suggestion: x"))
+        );
+        let status = host.status_items();
+        assert!(
+            status[STATUS_ID]
+                .tooltip
+                .as_deref()
+                .unwrap_or_default()
+                .contains("Last test")
+        );
     }
 
     #[test]

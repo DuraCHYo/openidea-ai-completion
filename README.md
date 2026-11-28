@@ -101,18 +101,18 @@ updates cannot be signed by the same publisher).
    Ollama (`/api/tags`) or an OpenAI-compatible server (`/v1/models`).
 4. In the editor, type at the end of a line, pause, and accept with `Tab`.
 
-## Where to see what happened
+## Notifications
 
-**AI Completion: Test Connection**, **Show Status**, **Setup Help** and
-**Show Output** write to the **AI Completion** output panel and open it. The
-first provider call, the first suggestion or an error is also written there, so
-a missing ghost text can be diagnosed without the log file.
+**AI Completion: Test Connection**, **Show Status**, **Setup Help** and errors
+are shown as IDE notifications. The status bar tooltip also keeps the last test
+result. Per-call details (provider call, HTTP status, raw response, errors) stay
+in the plugin log (`Help › Show Log in Finder`).
 
 Plugin notifications are controlled by **Settings › Appearance & Behavior ›
-Notifications**. If the **Plugins** group is set to `none` (the default in some
-installations), balloons are suppressed even though the plugin sends them; the
-output panel and the status bar still update. Set the group to `balloon` or
-`sticky`, or use `groups.plugins.display = "balloon"` in `settings.toml`.
+Notifications**. If the **Plugins** group is set to `none`, balloons are
+suppressed even though the plugin sends them. Set the group to `balloon` or
+`sticky` (or `groups.plugins.display = "balloon"` in `settings.toml`), and keep
+`balloons = true`.
 
 `auto` FIM keeps the server-side `suffix` field. Pick `qwen` or `codellama`
 only if your server passes prompts through raw; Ollama's current OpenAI and
@@ -123,8 +123,7 @@ native endpoints already handle `suffix` themselves.
 - `AI Completion: Enable / Disable` — also the status bar click.
 - `AI Completion: Test Connection`
 - `AI Completion: Copy Model Name…` — lists models and copies the name.
-- `AI Completion: Show Status` — writes the effective config to the output panel.
-- `AI Completion: Show Output` — opens the AI Completion output panel.
+- `AI Completion: Show Status` — shows the effective configuration.
 - `AI Completion: Setup Help`
 
 ## License
@@ -142,8 +141,8 @@ Apache-2.0. Based on the official OpenIDEA `ai-completion` plugin.
 4. В **Settings › Editor › General › Inline Completion** включите подсказки.
 5. Запустите **AI Completion: Test Connection**. В редакторе встаньте в конец
    строки и подождите; `Tab` принимает подсказку, `Esc` скрывает.
-6. Если подсказок нет, откройте **AI Completion: Show Output** — там видно,
-   дошёл ли запрос до модели и что она вернула.
+6. Если подсказок нет, проверьте уведомление и tooltip статус-бара, а подробности
+   запроса смотрите в `Help › Show Log in Finder` по строкам `AI Completion`.
 7. Всплывающие уведомления плагина включаются в
    **Settings › Appearance & Behavior › Notifications** — группа **Plugins**
    должна быть `balloon` или `sticky`, а не `none`.
