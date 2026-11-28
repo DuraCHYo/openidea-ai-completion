@@ -2,8 +2,9 @@
 
 /// `raw` is the `choices[0].text` value. `suffix` is the document text after
 /// the caret: models sometimes echo its first line, which would duplicate code
-/// (`}` after `}`).
-pub fn clean(raw: &str, suffix: &str, max_lines: u32) -> Option<String> {
+/// (`}` after `}`). `indent` is the caret line's leading whitespace, applied to
+/// continuation lines a model returned without it.
+pub fn clean(raw: &str, suffix: &str, max_lines: u32, indent: &str) -> Option<String> {
     let mut text = strip_code_fence(raw.trim_end());
 
     if max_lines > 0 {
@@ -19,7 +20,24 @@ pub fn clean(raw: &str, suffix: &str, max_lines: u32) -> Option<String> {
     if !suffix.trim().is_empty() && text.trim() == suffix.trim() {
         return None;
     }
-    Some(text)
+    Some(normalize_indent(&text, indent))
+}
+
+fn normalize_indent(text: &str, indent: &str) -> String {
+    if indent.is_empty() || !text.contains('\n') {
+        return text.to_owned();
+    }
+    let mut lines = text.split('\n');
+    let mut out = lines.next().unwrap_or("").to_owned();
+    for line in lines {
+        out.push('\n');
+        let starts_with_closing = matches!(line.trim_start().chars().next(), Some('}' | ')' | ']'));
+        if !line.is_empty() && !line.starts_with([' ', '\t']) && !starts_with_closing {
+            out.push_str(indent);
+        }
+        out.push_str(line);
+    }
+    out
 }
 
 fn first_lines(text: &str, max: usize) -> String {
@@ -78,18 +96,33 @@ mod tests {
 
     #[test]
     fn removes_an_echoed_closing_brace() {
-        assert_eq!(clean("a + b\n}", "\n}\n", 2).as_deref(), Some("a + b"));
+        assert_eq!(clean("a + b\n}", "\n}\n", 2, "").as_deref(), Some("a + b"));
     }
 
     #[test]
     fn does_not_clip_a_word_that_happens_to_share_a_suffix() {
-        assert_eq!(clean("foo", "oo\n", 2).as_deref(), Some("foo"));
+        assert_eq!(clean("foo", "oo\n", 2, "").as_deref(), Some("foo"));
     }
 
     #[test]
     fn strips_fences_and_limits_lines() {
-        assert_eq!(clean("```rust\nfoo\n```", "", 5).as_deref(), Some("foo"));
-        assert_eq!(clean("a\nb\nc", "", 2).as_deref(), Some("a\nb"));
-        assert_eq!(clean("   \n", "", 2), None);
+        assert_eq!(
+            clean("```rust\nfoo\n```", "", 5, "").as_deref(),
+            Some("foo")
+        );
+        assert_eq!(clean("a\nb\nc", "", 2, "").as_deref(), Some("a\nb"));
+        assert_eq!(clean("   \n", "", 2, ""), None);
+    }
+
+    #[test]
+    fn indents_continuation_lines() {
+        assert_eq!(
+            clean("if x {\nreturn y;\n}", "", 5, "    ").as_deref(),
+            Some("if x {\n    return y;\n}")
+        );
+        assert_eq!(
+            clean("if x {\n    return y;\n}", "", 5, "    ").as_deref(),
+            Some("if x {\n    return y;\n}")
+        );
     }
 }

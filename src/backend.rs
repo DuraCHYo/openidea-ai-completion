@@ -149,6 +149,7 @@ pub fn test_prompt() -> Prompt {
         document_suffix: "\n}\n".into(),
         path: "a.rs".into(),
         language: "rust".into(),
+        indent: "    ".into(),
     }
 }
 

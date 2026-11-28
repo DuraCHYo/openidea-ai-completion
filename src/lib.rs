@@ -232,8 +232,13 @@ impl AiCompletion {
             Ok(response) if response.status == 200 => {
                 match backend::suggestion(&response.text(), kind) {
                     Ok(Some(raw)) => {
-                        let text = postprocess::clean(&raw, &prompt.document_suffix, cfg.max_lines)
-                            .unwrap_or_default();
+                        let text = postprocess::clean(
+                            &raw,
+                            &prompt.document_suffix,
+                            cfg.max_lines,
+                            &prompt.indent,
+                        )
+                        .unwrap_or_default();
                         let message = if text.is_empty() {
                             "Connected. The model returned no text.".to_owned()
                         } else {
@@ -419,9 +424,12 @@ impl Providers for AiCompletion {
             Ok(response) if response.status == 200 => {
                 match backend::suggestion(&response.text(), kind) {
                     Ok(Some(raw)) => {
-                        let Some(text) =
-                            postprocess::clean(&raw, &prompt.document_suffix, cfg.max_lines)
-                        else {
+                        let Some(text) = postprocess::clean(
+                            &raw,
+                            &prompt.document_suffix,
+                            cfg.max_lines,
+                            &prompt.indent,
+                        ) else {
                             self.cached = Some((key, None));
                             self.success(&cfg);
                             return None;

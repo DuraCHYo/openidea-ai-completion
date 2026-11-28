@@ -21,6 +21,8 @@ pub struct Prompt {
     pub document_suffix: String,
     pub path: String,
     pub language: String,
+    /// Leading whitespace of the caret's line.
+    pub indent: String,
 }
 
 pub fn build(doc: &Document, at: Position, cfg: &Config) -> Option<Prompt> {
@@ -61,7 +63,18 @@ pub fn build(doc: &Document, at: Position, cfg: &Config) -> Option<Prompt> {
         document_suffix: suffix.to_owned(),
         path: doc.path.clone(),
         language: doc.language.clone(),
+        indent: current_indent(before),
     })
+}
+
+fn current_indent(before: &str) -> String {
+    before
+        .rsplit('\n')
+        .next()
+        .unwrap_or("")
+        .chars()
+        .take_while(|c| *c == ' ' || *c == '\t')
+        .collect()
 }
 
 fn trigger_allows(rest_of_line: &str, trigger: Trigger) -> bool {
