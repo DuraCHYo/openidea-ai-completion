@@ -351,11 +351,12 @@ impl Plugin for AiCompletion {
             "setup" => {
                 let cfg = self.config();
                 let message = format!(
-                    "1. Open Settings › Plugins › AI Completion.\n\
-                     2. Choose the backend: Ollama, OpenAI or Custom.\n\
-                     3. Ollama: `ollama serve` and `ollama pull {}`.\n\
-                     4. Set the endpoint and model, then apply the value to approve the host.\n\
-                     5. Run “AI Completion: Test Connection”.\n\n\
+                    "1. Open Settings › Editor › General › Inline Completion and enable it.\n\
+                     2. Open Settings › Plugins › AI Completion.\n\
+                     3. Choose the backend: Ollama, OpenAI or Custom.\n\
+                     4. Ollama: `ollama serve` and `ollama pull {}`.\n\
+                     5. Set the endpoint and model, then apply the value to approve the host.\n\
+                     6. Run “AI Completion: Test Connection”.\n\n\
                      Current: {} · {}\n{}",
                     cfg.model,
                     cfg.backend.label(),
