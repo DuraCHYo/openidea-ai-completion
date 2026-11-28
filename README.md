@@ -102,7 +102,7 @@ native endpoints already handle `suffix` themselves.
 
 - `AI Completion: Enable / Disable` — also the status bar click.
 - `AI Completion: Test Connection`
-- `AI Completion: Copy Model Name…` — lists Ollama models and copies the name.
+- `AI Completion: Copy Model Name…` — lists models and copies the name.
 - `AI Completion: Show Status`
 - `AI Completion: Setup Help`
 

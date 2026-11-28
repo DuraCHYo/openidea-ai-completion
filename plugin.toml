@@ -8,7 +8,7 @@ change-notes = "0.2.0 — settings page, status bar, actionable errors, custom e
 categories = ["ai"]
 engines.openidea = "^1.18"
 wasm = "dist/plugin.wasm"
-activation = ["on-event:settings-changed"]
+activation = ["on-startup-finished", "on-event:settings-changed"]
 
 [capabilities]
 required = ["events", "storage"]
