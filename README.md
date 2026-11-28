@@ -61,7 +61,9 @@ The plugin is linked, not installed from the marketplace. Either:
 ```
 
 Then open **Settings › Plugins** and press **Reload**. Approve the requested
-capabilities (`events`, `storage`, and the network hosts you use).
+capabilities (`events`, `storage`, and the network hosts you use). If the
+official **AI Completion** is still enabled, disable it: two inline-completion
+providers would both answer.
 
 ## Package
 
