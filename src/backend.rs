@@ -64,14 +64,10 @@ pub fn request_kind(cfg: &Config, prompt: &Prompt, kind: RequestKind) -> Result<
             .to_string(),
         ),
         RequestKind::Chat => {
-            let system = "You are an inline code completion engine. Output only the code to insert at <CURSOR>. Do not wrap it in markdown fences. Do not explain. If nothing should be inserted, return an empty string.";
+            let system = "You are an inline code completion engine. Output only the code to insert at <CURSOR>. Do not repeat the text after <CURSOR>. Keep the indentation of the surrounding code. Do not wrap the answer in markdown fences. Do not explain. If nothing should be inserted, return an empty string.";
             let user = format!(
-                "File: {}\nLanguage: {}\n\n```{}\n{}<CURSOR>{}```",
-                prompt.path,
-                prompt.language,
-                prompt.language,
-                prompt.document_prefix,
-                prompt.document_suffix
+                "File: {}\nLanguage: {}\n\n<code>\n{}<CURSOR>{} </code>",
+                prompt.path, prompt.language, prompt.document_prefix, prompt.document_suffix
             );
             (
                 format!("{base}/v1/chat/completions"),

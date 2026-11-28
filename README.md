@@ -62,6 +62,21 @@ The plugin is linked, not installed from the marketplace. Either:
 Then open **Settings › Plugins** and press **Reload**. Approve the requested
 capabilities (`events`, `storage`, and the network hosts you use).
 
+## Package
+
+`./pack.sh` builds the component, runs `openidea-plugin check` and writes a
+signed `.oiplugin`. It needs the `openidea-plugin` tool and a publisher key:
+
+```sh
+cargo install --locked --git https://github.com/l0ng-ai/openidea \
+  --tag v0.1.55 ide-host --bin openidea-plugin
+openidea-plugin keygen depishev.key
+./pack.sh depishev.key
+```
+
+The publisher id must be `depishev`, matching the plugin id
+`depishev.ai-completion`.
+
 ## Configure
 
 1. Open **Settings › Editor › General › Inline Completion** and enable it.

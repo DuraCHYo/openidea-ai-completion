@@ -31,7 +31,7 @@ pub fn build(doc: &Document, at: Position, cfg: &Config) -> Option<Prompt> {
         && !cfg
             .languages
             .iter()
-            .any(|language| language.eq_ignore_ascii_case(&doc.language))
+            .any(|language| language == "*" || language.eq_ignore_ascii_case(&doc.language))
     {
         return None;
     }
