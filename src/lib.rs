@@ -46,6 +46,8 @@ pub struct AiCompletion {
     cached: Option<(u64, Option<String>)>,
     /// After a failure, do not hammer a dead server on every keystroke.
     retry_after: Option<Instant>,
+    /// Log the first provider call of this instance once.
+    logged_call: bool,
 }
 
 fn fetch(cfg: &Config, request: &backend::Request) -> Result<HttpResponse, Error> {
@@ -167,9 +169,10 @@ impl AiCompletion {
             StatusMenuEntry::action("Show status", "status"),
             StatusMenuEntry::action("Setup help", "setup"),
         ];
-        if host::set_status_item_menu(STATUS_ID, &item, &menu).is_err() {
-            host::set_status_item(STATUS_ID, &item);
-        }
+        // Set the text first, then attach the menu. Some hosts update only the
+        // menu when `set_status_item_menu` is called, leaving stale text.
+        host::set_status_item(STATUS_ID, &item);
+        let _ = host::set_status_item_menu(STATUS_ID, &item, &menu);
     }
 
     fn success(&mut self, cfg: &Config) {
@@ -397,6 +400,16 @@ impl AiCompletion {
 
 impl Providers for AiCompletion {
     fn inline_completion(&mut self, doc: &Document, at: Position) -> Option<InlineSuggestion> {
+        if !self.logged_call {
+            self.logged_call = true;
+            host::log(
+                LogLevel::Info,
+                &format!(
+                    "AI Completion: provider called for {} at {}:{}",
+                    doc.path, at.line, at.character
+                ),
+            );
+        }
         let cfg = self.config();
         if !cfg.enabled {
             return None;
@@ -647,8 +660,16 @@ mod tests {
             .run_command("toggle", &host.invocation(), None)
             .unwrap();
         assert_eq!(storage::get("enabled").unwrap().as_deref(), Some("false"));
+        assert_eq!(host.status_items()[STATUS_ID].text, "AI: off");
         let suggestion = plugin.inline_completion(&doc("let x = "), Position::new(0, 8));
         assert!(suggestion.is_none());
+
+        plugin
+            .run_command("toggle", &host.invocation(), None)
+            .unwrap();
+        assert_eq!(storage::get("enabled").unwrap().as_deref(), Some("true"));
+        assert!(host.status_items()[STATUS_ID].text.starts_with("AI: "));
+        assert_ne!(host.status_items()[STATUS_ID].text, "AI: off");
     }
 
     #[test]
