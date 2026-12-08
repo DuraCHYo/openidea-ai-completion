@@ -3,14 +3,14 @@
     "backend": {
       "type": "string",
       "title": "Backend",
-      "description": "Ollama uses a local server. OpenAI uses api.openai.com. Custom talks to any OpenAI-compatible /v1/completions endpoint.",
+      "description": "Ollama uses a local server. OpenAI uses api.openai.com. Custom talks to any OpenAI-compatible completions endpoint.",
       "enum": ["ollama", "openai", "custom"],
       "default": "ollama"
     },
     "endpoint": {
       "type": "string",
       "title": "Endpoint",
-      "description": "Base URL. A trailing /v1 (or a full /v1/completions URL) is removed automatically. Leave empty for the backend default: http://localhost:11434 for Ollama, https://api.openai.com for OpenAI. A custom host is approved when you apply this value.",
+      "description": "Base URL (the origin and any path prefix). The request path is set by Completions path. A trailing /v1 (or a full /v1/completions URL) is removed automatically. Leave empty for the backend default: http://localhost:11434 for Ollama, https://api.openai.com for OpenAI. A custom host is approved when you apply this value.",
       "default": ""
     },
     "model": {
@@ -29,13 +29,19 @@
     "api": {
       "type": "string",
       "title": "API",
-      "description": "auto uses /v1/completions for Ollama and instruct models, /v1/chat/completions for modern OpenAI models, and retries a custom server on chat when completions is missing.",
+      "description": "auto uses prompt + suffix completions (see Completions path) for Ollama, instruct and custom models, and /v1/chat/completions for modern OpenAI models; a custom server without the completions path is retried on chat.",
       "enum": ["auto", "completions", "chat"],
       "default": "auto"
     },
+    "completionsPath": {
+      "type": "string",
+      "title": "Completions path",
+      "description": "Path of prompt + suffix requests from the endpoint: /v1/fim/completions for Mistral Codestral, /beta/completions for DeepSeek, /v1/completions for Ollama and OpenAI-compatible servers. Leave empty for the host default (/v1/completions, or the FIM path for Mistral Codestral and DeepSeek).",
+      "default": ""
+    },
     "fim": {
       "type": "string",
-      "title": "Fill-in-the-middle format",
+      "title": "FIM prompt format",
       "description": "auto keeps the server-side suffix field, which works with Ollama and OpenAI-compatible APIs. none does the same explicitly. qwen and codellama embed the model's FIM tokens in the prompt; use them only with a server that passes prompts through raw.",
       "enum": ["auto", "none", "qwen", "codellama"],
       "default": "auto"
