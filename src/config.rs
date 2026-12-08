@@ -133,6 +133,10 @@ pub struct Config {
     pub endpoint: String,
     pub model: String,
     pub api: Api,
+    /// Path of prompt + suffix completions from the endpoint origin, e.g.
+    /// `/v1/completions`, `/v1/fim/completions` or `/beta/completions`. Empty
+    /// keeps the host/model default.
+    pub completions_path: String,
     pub trigger: Trigger,
     pub fim: Fim,
     pub max_tokens: u32,
@@ -185,6 +189,7 @@ impl Default for Config {
             endpoint: backend.default_endpoint().to_owned(),
             model: backend.default_model().to_owned(),
             api: Api::Auto,
+            completions_path: String::new(),
             trigger: Trigger::BeforePunctuation,
             fim: Fim::Auto,
             max_tokens: 64,
@@ -223,6 +228,7 @@ impl Config {
             endpoint,
             model,
             api: Api::parse(&string_setting("api", "auto")),
+            completions_path: completions_path_setting(),
             trigger: Trigger::parse(&string_setting("trigger", "before-punctuation")),
             fim: Fim::parse(&string_setting("fim", "auto")),
             max_tokens: int_setting("maxTokens", 64, 8, 512),
@@ -249,6 +255,19 @@ impl Config {
 
 fn string_setting(key: &str, default: &str) -> String {
     host::setting_string(key).unwrap_or_else(|| default.to_owned())
+}
+
+/// `completionsPath` with a leading slash; empty for the per-host default.
+fn completions_path_setting() -> String {
+    let path = string_setting("completionsPath", "");
+    let path = path.trim();
+    if path.is_empty() {
+        String::new()
+    } else if path.starts_with('/') {
+        path.to_owned()
+    } else {
+        format!("/{path}")
+    }
 }
 
 fn int_setting(key: &str, default: u32, min: u32, max: u32) -> u32 {

@@ -7,7 +7,7 @@ OpenAI-compatible `/v1/completions` endpoint. This plugin is based on the offici
 ## What is different from the official 0.1.0
 
 - **Settings page** under Settings › Plugins › AI Code Completion: backend, endpoint,
-  model, API (`auto`/`completions`/`chat`), trigger mode, FIM format, token/line
+  model, API (`auto`/`completions`/`chat`), completions path, trigger mode, FIM prompt format, token/line
   limits, timeout, prefix/suffix context, language filter and skip globs.
   No more editing storage through commands.
 - **Status bar item** with the current model, an error state, and a menu
@@ -95,11 +95,35 @@ updates cannot be signed by the same publisher).
    - Model: empty for the backend default (`qwen2.5-coder:1.5b` or
      `gpt-3.5-turbo-instruct`).
    - API: `auto` (recommended), `completions` or `chat`.
+   - Completions path: empty for the host default (`/v1/completions`, or the FIM
+     path on Mistral Codestral and DeepSeek); set it to the exact path of another
+     server, e.g. `/v1/fim/completions` or `/beta/completions`.
    - For Ollama: `ollama serve` and `ollama pull qwen2.5-coder:1.5b`.
 3. Run **AI Code Completion: Test Connection** from Find Action or the status bar
    menu. **AI Code Completion: Copy Model Name…** lists the models reported by
    Ollama (`/api/tags`) or an OpenAI-compatible server (`/v1/models`).
 4. In the editor, type at the end of a line, pause, and accept with `Tab`.
+
+### FIM servers
+
+Some providers expose fill-in-the-middle on their own path. The plugin only
+changes the URL; the request stays `prompt` + `suffix` and the response may be
+`choices[0].text` or `choices[0].message.content`.
+
+| Provider                  | Endpoint                  | Completions path | Model            |
+| ------------------------- | ------------------------- | ---------------- | ---------------- |
+| Ollama / OpenAI-compatible | as configured            | empty (`/v1/completions`) | any             |
+| Mistral Codestral         | `https://api.mistral.ai`  | empty (detected: `/v1/fim/completions`) | `codestral-2508` |
+| DeepSeek                  | `https://api.deepseek.com`| empty (detected: `/beta/completions`)   | `deepseek-flash` |
+| Other FIM server          | its origin                | its path (e.g. `/custom/fim`)           | its model        |
+
+A non-empty **Completions path** wins over detection; the endpoint is the
+origin (for DeepSeek, set the path to `/beta/completions`, not `/beta` in the
+endpoint). Use **Custom endpoint API key** for Mistral and DeepSeek.
+
+For a server that needs FIM tokens inside the prompt instead of a server-side
+suffix, keep the path and choose the matching **FIM prompt format** (`qwen` or
+`codellama`).
 
 ## Notifications
 

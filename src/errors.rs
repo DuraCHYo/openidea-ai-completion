@@ -119,7 +119,7 @@ impl Failure {
                     cfg.model, cfg.model
                 ),
                 _ => format!(
-                    "Model `{}` was not found at {host}. Check the model name.",
+                    "Model `{}` was not found at {host}. Check the model name and the Completions path.",
                     cfg.model
                 ),
             },
