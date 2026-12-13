@@ -1,4 +1,5 @@
 # AI Code Completion
+![Downloads](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fgithub.com%2Fl0ng-ai%2Fopenidea-plugins%2Freleases%2Fdownload%2Findex%2Findex.json&query=%24.plugins%5B189%5D.downloads&label=Downloads)
 
 Inline (ghost text) completion from a local Ollama model, OpenAI, or any
 OpenAI-compatible `/v1/completions` endpoint. This plugin is based on the official
