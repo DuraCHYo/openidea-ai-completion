@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- Add a **Completions path** setting for servers whose fill-in-the-middle lives
+  on its own route: Mistral Codestral (`/v1/fim/completions`), DeepSeek
+  (`/beta/completions`) and any other path. The host/model defaults cover
+  Mistral Codestral and DeepSeek; an explicit path wins.
+- Completions accept both `choices[0].text` and the chat-shaped
+  `choices[0].message.content`, so Mistral's FIM response works without a
+  provider-specific API mode.
+
 ## 0.3.0
 
 - Renamed to **AI Code Completion** for the public marketplace.
