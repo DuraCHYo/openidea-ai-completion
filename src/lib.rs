@@ -1,7 +1,10 @@
 //! AI Code Completion for OpenIDEA: inline suggestions from Ollama, OpenAI or any
-//! OpenAI-compatible `/v1/completions` endpoint (fill-in-the-middle with
-//! `prompt` + `suffix`). The IDE cancels a request as soon as the user types on;
-//! the API key is filled in by the IDE (`{{secret:api-key}}`) and never seen here.
+//! OpenAI-compatible completions endpoint (fill-in-the-middle with `prompt` +
+//! `suffix`). The path is configurable, so Mistral Codestral
+//! (`/v1/fim/completions`), DeepSeek (`/beta/completions`) and the legacy
+//! `/v1/completions` all work. The IDE cancels a request as soon as the user
+//! types on; the API key is filled in by the IDE (`{{secret:api-key}}`) and
+//! never seen here.
 
 mod backend;
 mod config;
@@ -319,7 +322,7 @@ impl AiCompletion {
     }
 
     fn available_models(&self, cfg: &Config) -> Result<Vec<String>, Failure> {
-        let base = config::base_url(&cfg.endpoint);
+        let base = backend::service_base(cfg);
         let (url, key) = match cfg.backend {
             config::Backend::Ollama => (format!("{base}/api/tags"), "models"),
             _ => (format!("{base}/v1/models"), "data"),
@@ -411,8 +414,9 @@ impl AiCompletion {
             format!("Endpoint: {}", cfg.endpoint),
             format!("Model: {}", cfg.model),
             format!("API: {}", cfg.api.as_str()),
+            format!("Completions path: {}", backend::completions_path(cfg)),
             format!("Trigger: {trigger}"),
-            format!("FIM: {fim}"),
+            format!("FIM prompt: {fim}"),
             format!("Context: {} / {} chars", cfg.prefix_chars, cfg.suffix_chars),
             format!(
                 "Languages: {}",
@@ -722,6 +726,98 @@ mod tests {
     }
 
     #[test]
+    fn mistral_auto_uses_fim_and_reads_the_chat_shape() {
+        let host = host(&["events", "net:api.mistral.ai", "secrets"]);
+        host.set_setting("backend", "\"custom\"");
+        host.set_setting("endpoint", "\"https://api.mistral.ai/v1\"");
+        host.set_setting("model", "\"codestral-2508\"");
+        host.set_secret("custom-api-key", "sk-mistral");
+        host.on_fetch(|request| {
+            assert_eq!(request.url, "https://api.mistral.ai/v1/fim/completions");
+            let body: serde_json::Value =
+                serde_json::from_slice(request.body.as_ref().unwrap()).unwrap();
+            assert_eq!(body["prompt"], "fn add(a: i32, b: i32) -> i32 {\n    ");
+            assert_eq!(body["suffix"], "\n}\n");
+            assert!(body.get("messages").is_none());
+            assert!(
+                request
+                    .headers
+                    .contains(&("Authorization".into(), "Bearer sk-mistral".into()))
+            );
+            Ok(HttpResponse {
+                status: 200,
+                headers: vec![],
+                body: br#"{"choices":[{"message":{"content":"a + b"}}]}"#.to_vec(),
+            })
+        });
+        let suggestion = AiCompletion::default()
+            .inline_completion(
+                &doc("fn add(a: i32, b: i32) -> i32 {\n    \n}\n"),
+                Position::new(1, 4),
+            )
+            .unwrap();
+        assert_eq!(suggestion.insert_text, "a + b");
+    }
+
+    #[test]
+    fn deepseek_fim_uses_its_beta_path_and_text_shape() {
+        let host = host(&["events", "net:api.deepseek.com", "secrets"]);
+        host.set_setting("backend", "\"custom\"");
+        host.set_setting("endpoint", "\"https://api.deepseek.com\"");
+        host.set_setting("model", "\"deepseek-flash\"");
+        host.set_secret("custom-api-key", "sk-deepseek");
+        host.on_fetch(|request| {
+            assert_eq!(request.url, "https://api.deepseek.com/beta/completions");
+            let body: serde_json::Value =
+                serde_json::from_slice(request.body.as_ref().unwrap()).unwrap();
+            assert_eq!(body["prompt"], "fn add(a: i32, b: i32) -> i32 {\n    ");
+            assert_eq!(body["suffix"], "\n}\n");
+            assert!(
+                request
+                    .headers
+                    .contains(&("Authorization".into(), "Bearer sk-deepseek".into()))
+            );
+            Ok(HttpResponse {
+                status: 200,
+                headers: vec![],
+                body: br#"{"choices":[{"text":"a + b"}]}"#.to_vec(),
+            })
+        });
+        let suggestion = AiCompletion::default()
+            .inline_completion(
+                &doc("fn add(a: i32, b: i32) -> i32 {\n    \n}\n"),
+                Position::new(1, 4),
+            )
+            .unwrap();
+        assert_eq!(suggestion.insert_text, "a + b");
+    }
+
+    #[test]
+    fn an_explicit_completions_path_is_used_for_fim() {
+        let host = host(&["events", "net:llm.example.com", "secrets"]);
+        host.set_setting("backend", "\"custom\"");
+        host.set_setting("endpoint", "\"https://llm.example.com\"");
+        host.set_setting("model", "\"codestral-2508\"");
+        host.set_setting("completionsPath", "\"/custom/fim\"");
+        host.set_secret("custom-api-key", "sk-test");
+        host.on_fetch(|request| {
+            assert_eq!(request.url, "https://llm.example.com/custom/fim");
+            Ok(HttpResponse {
+                status: 200,
+                headers: vec![],
+                body: br#"{"choices":[{"text":"a + b"}]}"#.to_vec(),
+            })
+        });
+        let suggestion = AiCompletion::default()
+            .inline_completion(
+                &doc("fn add(a: i32, b: i32) -> i32 {\n    \n}\n"),
+                Position::new(1, 4),
+            )
+            .unwrap();
+        assert_eq!(suggestion.insert_text, "a + b");
+    }
+
+    #[test]
     fn toggle_is_kept_in_storage() {
         let host = host(&["events", "storage"]);
         let mut plugin = AiCompletion::default();
@@ -901,6 +997,50 @@ mod tests {
         let cfg = Config::load();
         let models = plugin.available_models(&cfg).unwrap();
         assert_eq!(models, vec!["codellama:7b", "qwen2.5-coder:1.5b"]);
+    }
+
+    #[test]
+    fn lists_models_from_the_service_base_of_a_pasted_fim_url() {
+        let host = host(&["events", "net:api.mistral.ai"]);
+        host.set_setting("backend", "\"custom\"");
+        host.set_setting("endpoint", "\"https://api.mistral.ai/v1/fim/completions\"");
+        host.set_setting("model", "\"codestral-2508\"");
+        host.on_fetch(|request| {
+            assert_eq!(request.url, "https://api.mistral.ai/v1/models");
+            Ok(HttpResponse {
+                status: 200,
+                headers: vec![],
+                body: br#"{"data":[{"id":"codestral-2508"}]}"#.to_vec(),
+            })
+        });
+        let plugin = AiCompletion::default();
+        let cfg = Config::load();
+        let models = plugin.available_models(&cfg).unwrap();
+        assert_eq!(models, vec!["codestral-2508"]);
+    }
+
+    #[test]
+    fn lists_models_from_a_custom_route_under_a_gateway_v1() {
+        let host = host(&["events", "net:llm.example.com"]);
+        host.set_setting("backend", "\"custom\"");
+        host.set_setting(
+            "endpoint",
+            "\"https://llm.example.com/gateway/v1/custom/fim\"",
+        );
+        host.set_setting("completionsPath", "\"/custom/fim\"");
+        host.set_setting("model", "\"m\"");
+        host.on_fetch(|request| {
+            assert_eq!(request.url, "https://llm.example.com/gateway/v1/v1/models");
+            Ok(HttpResponse {
+                status: 200,
+                headers: vec![],
+                body: br#"{"data":[{"id":"m"}]}"#.to_vec(),
+            })
+        });
+        let plugin = AiCompletion::default();
+        let cfg = Config::load();
+        let models = plugin.available_models(&cfg).unwrap();
+        assert_eq!(models, vec!["m"]);
     }
 
     #[test]
