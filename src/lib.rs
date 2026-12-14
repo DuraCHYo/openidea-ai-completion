@@ -1020,6 +1020,33 @@ mod tests {
     }
 
     #[test]
+    fn lists_models_from_a_custom_route_under_a_gateway_v1() {
+        let host = host(&["events", "net:llm.example.com"]);
+        host.set_setting("backend", "\"custom\"");
+        host.set_setting(
+            "endpoint",
+            "\"https://llm.example.com/gateway/v1/custom/fim\"",
+        );
+        host.set_setting("completionsPath", "\"/custom/fim\"");
+        host.set_setting("model", "\"m\"");
+        host.on_fetch(|request| {
+            assert_eq!(
+                request.url,
+                "https://llm.example.com/gateway/v1/v1/models"
+            );
+            Ok(HttpResponse {
+                status: 200,
+                headers: vec![],
+                body: br#"{"data":[{"id":"m"}]}"#.to_vec(),
+            })
+        });
+        let plugin = AiCompletion::default();
+        let cfg = Config::load();
+        let models = plugin.available_models(&cfg).unwrap();
+        assert_eq!(models, vec!["m"]);
+    }
+
+    #[test]
     fn lists_openai_models_with_the_openai_key() {
         let host = host(&["events", "net:api.openai.com", "secrets"]);
         host.set_secret("api-key", "sk-test");

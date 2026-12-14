@@ -99,10 +99,11 @@ fn path_start(url: &str) -> usize {
 /// already normalized endpoint is left as is.
 pub fn service_base(cfg: &Config) -> &str {
     let (base, path_removed) = completions_base(cfg);
-    // A path that already carries `/v1` leaves the service prefix untouched;
-    // a short path (e.g. `/completions`) still needs the `/v1` before it gone.
+    // Only the short legacy routes were relative to the `/v1` segment that
+    // `base_url` removes. A custom route may live below a gateway prefix that
+    // itself ends in `/v1`, which must be kept.
     let path = completions_path(cfg).trim_end_matches('/');
-    if path_removed && !path.starts_with("/v1/") {
+    if path_removed && matches!(path, "/completions" | "/chat/completions") {
         crate::config::base_url(base)
     } else {
         base
@@ -414,6 +415,21 @@ mod tests {
         assert_eq!(
             req.url,
             "https://llm.example.com/gateway/v1/v1/chat/completions"
+        );
+
+        // Removing a full custom route must not strip a gateway `/v1` prefix
+        // from the shared service base used by chat and model discovery.
+        c.endpoint = "https://llm.example.com/gateway/v1/custom/fim".into();
+        c.completions_path = "/custom/fim".into();
+        let req = request(&c, &test_prompt()).unwrap();
+        assert_eq!(
+            req.url,
+            "https://llm.example.com/gateway/v1/v1/chat/completions"
+        );
+        assert_eq!(service_base(&c), "https://llm.example.com/gateway/v1");
+        assert_eq!(
+            format!("{}/v1/models", service_base(&c)),
+            "https://llm.example.com/gateway/v1/v1/models"
         );
     }
 
