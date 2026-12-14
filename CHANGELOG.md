@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0
 
 - Add a **Completions path** setting for servers whose fill-in-the-middle lives
   on its own route: Mistral Codestral (`/v1/fim/completions`), DeepSeek
