@@ -1030,10 +1030,7 @@ mod tests {
         host.set_setting("completionsPath", "\"/custom/fim\"");
         host.set_setting("model", "\"m\"");
         host.on_fetch(|request| {
-            assert_eq!(
-                request.url,
-                "https://llm.example.com/gateway/v1/v1/models"
-            );
+            assert_eq!(request.url, "https://llm.example.com/gateway/v1/v1/models");
             Ok(HttpResponse {
                 status: 200,
                 headers: vec![],
