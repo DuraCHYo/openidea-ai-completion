@@ -1,6 +1,6 @@
 id = "depishev.ai-completion"
 name = "AI Code Completion"
-version = "0.3.0"
+version = "0.4.0"
 description = "Inline code suggestions (ghost text) from Ollama or any OpenAI-compatible endpoint, with a settings page, status bar, chat fallback, model picker and actionable errors."
 authors = ["depishev"]
 license = "Apache-2.0"
@@ -15,7 +15,14 @@ activation = ["on-startup-finished", "on-event:settings-changed"]
 required = ["events", "storage"]
 # The default endpoints are covered by the first two grants. Any other endpoint
 # is approved by the user when the `endpoint` setting is applied in Settings.
-optional = ["net:localhost", "net:api.openai.com", "net:setting:endpoint", "net.http:setting:endpoint", "secrets", "clipboard"]
+optional = [
+  "net:localhost",
+  "net:api.openai.com",
+  "net:setting:endpoint",
+  "net.http:setting:endpoint",
+  "secrets",
+  "clipboard",
+]
 
 [contributes.settings]
 title = "AI Code Completion"
