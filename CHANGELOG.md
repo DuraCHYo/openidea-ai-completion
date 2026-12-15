@@ -1,5 +1,10 @@
 # Changelog
 
+
+## 0.4.1
+
+- Fixed plugin.toml version for publish plugin 
+
 ## 0.4.0
 
 - Add a **Completions path** setting for servers whose fill-in-the-middle lives

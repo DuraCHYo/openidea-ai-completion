@@ -1,6 +1,6 @@
 id = "depishev.ai-completion"
 name = "AI Code Completion"
-version = "0.4.0"
+version = "0.4.1"
 description = "Inline code suggestions (ghost text) from Ollama or any OpenAI-compatible endpoint, with a settings page, status bar, chat fallback, model picker and actionable errors."
 authors = ["depishev"]
 license = "Apache-2.0"
